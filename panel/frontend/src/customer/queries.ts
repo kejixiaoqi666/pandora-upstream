@@ -302,7 +302,10 @@ export function usePendingOrderCount(): number | null {
   return data ?? null
 }
 
-/** 侧栏「消息」计数与「我的」页：新通知没有 SSE，按契约 60 秒与窗口聚焦时用 limit=1 刷新 unread。 */
+/**
+ * 侧栏「消息」计数与「我的」页：新通知没有 SSE，按契约 60 秒与窗口聚焦时用 limit=1 刷新 unread；
+ * 看过工单时后端把那张工单的「工单有新回复」标已读并推 notifications.changed，据此马上刷新。
+ */
 export function useUnreadCount(): number {
   const api = useApi()
   const { data } = useQuery({
@@ -310,6 +313,7 @@ export function useUnreadCount(): number {
     queryFn: ({ signal }) => api.get('v1/me/notifications', notificationsSchema, { query: { limit: 1 }, signal }),
     refetchInterval: 60_000,
     select: (d) => d.unread,
+    meta: { topics: ['notifications.changed'] },
   })
   return data ?? 0
 }

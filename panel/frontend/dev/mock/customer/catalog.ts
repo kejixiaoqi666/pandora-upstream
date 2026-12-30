@@ -306,7 +306,10 @@ export interface GiftTemplate {
   name: string
   type: 'general' | 'plan' | 'mystery'
   rewards: { balance?: number; traffic_bytes?: number; expire_days?: number; reset_quota?: boolean; plan_id?: string; price_id?: string; pool?: Array<{ label: string; weight: number; balance?: number; traffic_bytes?: number; expire_days?: number; reset_quota?: boolean }> }
-  /** 兑换时的拒绝（预览照常能看到卡面） */
+  /** 领取条件与每人限兑（Go conditionsDTO / limitsDTO，omitempty）：预览照样回，兑换时才判 */
+  conditions?: { new_user_only?: boolean; paid_user_only?: boolean }
+  limits?: { max_use_per_user?: number }
+  /** 兑换时的拒绝（预览照常能看到卡面）；演示里不算付费记录，带条件的卡用它模拟不满足 */
   redeemError?: string
 }
 
@@ -332,7 +335,7 @@ export const GIFT_CARDS: Readonly<Record<string, GiftTemplate>> = {
     },
   },
   'GC-EXTD-0007-DAYS': { name: '续命卡', type: 'general', rewards: { expire_days: 7 } },
-  'GC-0000-NEWU-0001': { name: '新人专享卡', type: 'general', rewards: { balance: 2000 }, redeemError: '这张卡只能新用户使用' },
+  'GC-0000-NEWU-0001': { name: '新人专享卡', type: 'general', rewards: { balance: 2000 }, conditions: { new_user_only: true }, limits: { max_use_per_user: 1 }, redeemError: '这张卡只能新用户使用' },
   'GC-1002-RSET-QUOT': { name: '流量重置卡', type: 'general', rewards: { reset_quota: true } },
   'GC-1016-ONCE-0100': {
     name: '流量版卡',

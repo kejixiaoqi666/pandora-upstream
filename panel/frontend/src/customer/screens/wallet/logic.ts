@@ -1,10 +1,9 @@
-import { formatMoney, formatPercent } from '../../../core/format'
+import { formatClock, formatDate, formatMoney, formatPercent } from '../../../core/format'
 import type { IconName } from '../../kit'
 import { validityText } from '../common/catalog'
-import { shortDateTime } from '../common/orders'
 import { day, gb, money, periodLabel, type Naming } from '../common/purchase'
 import type { Subscription } from '../common/subscriptions'
-import { compactBytes } from '../common/traffic'
+import { compactBytes, shortDate } from '../common/traffic'
 import type { GiftCard, PlacementOption, Redemption } from './queries'
 
 export const TOPUP_PRESETS = [50, 100, 200, 500] as const
@@ -20,6 +19,19 @@ export function parseTopupAmount(input: string): { cents: number } | { error: st
   return { cents }
 }
 
+/**
+ * 卡上的使用条件（Go giftcard checkConditions / checkLimits，兑换时才判）：预览里先写出来，免得点了兑换才知道。
+ * 「新用户」与 Go 同口径：没有付过钱的订单（实付大于 0）；前端拿不全订单，判不了满不满足，只提示。
+ */
+export function giftConditions(card: Pick<GiftCard, 'conditions' | 'limits'>): string[] {
+  const out: string[] = []
+  if (card.conditions.new_user_only) out.push('仅限新用户：还没付费下过单的账号才能兑')
+  if (card.conditions.paid_user_only) out.push('仅限付费用户：付费下过单的账号才能兑')
+  const max = card.limits.max_use_per_user ?? 0
+  if (max > 0) out.push(`这种卡每人限兑 ${max} 次`)
+  return out
+}
+
 /** 契约用户端-05 余额明细的 kind 映射；未知类型返回 null */
 const LEDGER: Readonly<Record<string, string>> = {
   balance_topup: '充值',
@@ -27,8 +39,8 @@ const LEDGER: Readonly<Record<string, string>> = {
   plan_change_refund: '换套餐退回',
   balance_release: '订单取消退回',
   balance_adjusted: '人工调整',
-  commission_to_balance: '佣金转入',
-  gift_card_balance: '礼品卡',
+  commission_to_balance: '佣金转入余额',
+  gift_card_balance: '兑换卡',
   late_payment_applied: '待处理到账转入',
   late_payment_suspense: '待处理到账转入',
   reseller_refund: '分销销毁退回',
@@ -44,6 +56,9 @@ export const ledgerLabel = (kind: string): string | null => LEDGER[kind] ?? null
  */
 const LEDGER_NOTE: Readonly<Record<string, string>> = {
   balance_release: '订单没付成，余额退回',
+  // 挂账转入（Go payment late.go / archived.go）：订单关了以后才到账、套餐已下架等没法开通的付款，钱转进余额
+  late_payment_applied: '付款晚到、没能开通，钱转进余额',
+  late_payment_suspense: '付款晚到、没能开通，钱转进余额',
   node_purchase_refund: '节点没开通，钱退回',
   node_grant_refund: '单买的线路下线，按剩余天数退回',
 }
@@ -71,27 +86,28 @@ export interface LedgerView {
   amount: string
 }
 
-export function ledgerView(h: { kind: string; delta: number; memo: string; at: string }): LedgerView {
+/** timeZone 是站点时区（useSiteTimeZone()），没给按浏览器本地 */
+export function ledgerView(h: { kind: string; delta: number; memo: string; at: string }, timeZone?: string): LedgerView {
   const out = h.delta < 0
   const note = h.kind === 'balance_adjusted' ? h.memo.trim() : (LEDGER_NOTE[h.kind] ?? '')
   return {
     title: ledgerLabel(h.kind) ?? (out ? '余额支出' : '余额入账'),
-    sub: [shortDateTime(h.at), note].filter(Boolean).join(' · '),
+    sub: [`${shortDate(h.at, timeZone)} ${formatClock(h.at, timeZone)}`, note].filter(Boolean).join(' · '),
     icon: out ? 'out' : (LEDGER_ICON[h.kind] ?? 'in'),
     out,
     amount: `${out ? '−' : '+'}${formatMoney(Math.abs(h.delta))}`,
   }
 }
 
-/** 余额记录按月分组（浏览器本地时区，与订单页 groupByMonth 同口径），保持原有顺序；不算月度合计（只拿得到最近 100 条，合计会不准） */
-export function ledgerByMonth<T extends { at: string }>(rows: readonly T[]): Array<{ key: string; label: string; rows: T[] }> {
+/** 余额记录（与邀请返利的佣金记录）按月分组，月份按站点时区 timeZone 算（没给按浏览器本地），保持原有顺序；不算月度合计（只拿得到最近 100 条，合计会不准） */
+export function ledgerByMonth<T extends { at: string }>(rows: readonly T[], timeZone?: string): Array<{ key: string; label: string; rows: T[] }> {
   const groups: Array<{ key: string; label: string; rows: T[] }> = []
   for (const row of rows) {
-    const d = new Date(row.at)
-    const key = `${d.getFullYear()}-${d.getMonth() + 1}`
+    const [year, month] = formatDate(row.at, timeZone).split('-').map(Number)
+    const key = `${year}-${month}`
     let g = groups.find((x) => x.key === key)
     if (!g) {
-      g = { key, label: `${d.getFullYear()} 年 ${d.getMonth() + 1} 月`, rows: [] }
+      g = { key, label: `${year} 年 ${month} 月`, rows: [] }
       groups.push(g)
     }
     g.rows.push(row)
@@ -162,6 +178,8 @@ interface RedeemCtx {
   /** 套餐月价（判断「升级成」还是「换成」）；拿不到时为 undefined */
   monthPrice: (planId: string | undefined) => number | undefined
   now?: Date
+  /** 站点时区（useSiteTimeZone()），到期日按它写 */
+  timeZone?: string
 }
 
 const cardTitle = (card: GiftCard) => {
@@ -192,8 +210,8 @@ export function redeemViews(c: RedeemCtx, options: readonly PlacementOption[], d
     const plan = o.plan_name ?? sub?.plan_name ?? ''
     const who = sub ? naming.who(sub) : `你的${plan}`
     const sn = sub ? naming.sn(sub) : plan
-    const from = o.period_end ? day(o.period_end, now) : ''
-    const to = o.new_period_end ? day(o.new_period_end, now) : ''
+    const from = o.period_end ? day(o.period_end, now, c.timeZone) : ''
+    const to = o.new_period_end ? day(o.new_period_end, now, c.timeZone) : ''
     const credit = o.credit ?? 0
     const badge = o.badge ? BADGES[o.badge] : undefined
     switch (o.kind) {

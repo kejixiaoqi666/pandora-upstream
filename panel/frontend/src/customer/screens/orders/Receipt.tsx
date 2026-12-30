@@ -45,7 +45,7 @@ export function ReceiptView({
               {l.code && <span className="ml-1">{l.code}</span>}
             </span>
             <Num className="text-foreground">
-              {l.minus ? '−' : ''}
+              {l.minus ? '−' : l.plus ? '+' : ''}
               {l.v}
             </Num>
           </div>

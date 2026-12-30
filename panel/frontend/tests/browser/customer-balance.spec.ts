@@ -143,8 +143,8 @@ test('B4：换便宜的', async ({ browser, world }) => {
     await expect(page.getByText(`¥${refund} 已退到余额，现在余额 ¥${refund}`)).toBeVisible()
     const lines = await happened(page)
     await nav(page, '钱包')
-    await expect(page.getByText('账户余额')).toBeVisible()
-    await expect(page.getByText(`¥${refund}`, { exact: true }).first()).toBeVisible()
+    // 余额卡的「¥」与数字分两个元素（¥ 小一号），按整张卡的文字读
+    await expect(page.getByRole('region', { name: '账户余额' })).toContainText(`¥${refund}`)
     return `换个套餐页「${row}」；确认页「${sum}」；完成页「${lines[2]}」；钱包余额 ¥${refund}`
   })
 })

@@ -119,6 +119,11 @@
   background: var(--text);
 }
 
+/* 深色下 16% 只有约 1.6:1，提到 40%（约 3.5:1，图形至少 3:1）；今天那根仍是实色 */
+:global([data-theme='dark']) .bar {
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+}
+
 .barFuture {
   height: 4px;
   background: var(--surface-3);

@@ -1,3 +1,5 @@
+import type { PageHead } from './head'
+
 export type PageKey = 'subs' | 'plans' | 'checkout' | 'orders' | 'wallet' | 'referral' | 'reseller' | 'tickets' | 'messages' | 'help' | 'account' | 'me'
 
 // 页标题；页头只有标题，没有副标题。叫法：订阅叫「套餐」「一份」，订阅地址叫「链接」，客户端叫「App」
@@ -67,6 +69,28 @@ export function resolvePage(path: string, options: { desktop?: boolean } = {}): 
     rest = []
   }
   return { page: head, rest, canonical: [pagePath(head), ...rest.map((s) => encodeURIComponent(s))].join('/') }
+}
+
+// 子页的页头（标题与返回落点）：直接打开或刷新子页时，页面分包没到、usePageHead 还没跑，外框先按地址画出它会设的页头，
+// 免得先写「我的套餐」再换、并在后来插进「‹ 返回」那一行把内容往下推。标题要与各页 usePageHead 的第一个值一致；
+// 确认页的标题随意图变，这里给它加载时的「确认」（checkout/index.tsx 的 Loading 也是这个）。
+const SUBS_HEADS: Readonly<Record<string, string>> = { traffic: '流量不够', change: '换个套餐', detail: '节点和每天用量', rotated: '完成' }
+
+/** 地址对应子页时返回它的页头，不是子页返回 null。照 subs/index.tsx、checkout/index.tsx 的分路写 */
+export function subPageHead(page: PageKey, rest: readonly string[]): PageHead | null {
+  const [first, second] = rest
+  if (page === 'subs') {
+    if (first === 'new') return { title: '再买一份', parent: '/subs' }
+    const title = second === undefined ? undefined : SUBS_HEADS[second]
+    if (!first || !title) return null
+    return { title, parent: second === 'rotated' ? `/subs?c=${encodeURIComponent(first)}` : '/subs' }
+  }
+  if (page === 'checkout') {
+    if (first === 'done' && second) return { title: '完成', parent: '/subs' }
+    if (first === 'pay' && second) return { title: '付款', parent: '/orders' }
+    return { title: '确认', parent: '/plans' }
+  }
+  return null
 }
 
 /** 侧栏高亮：确认页从哪儿都能进，不亮任何一项；「我的」桌面不存在，返回 null；其余返回自己。 */

@@ -4,15 +4,15 @@ import { Btn, Sheet } from '../../kit'
 import { nameIdeas, profileName, type Naming } from '../common/purchase'
 import type { Subscription } from '../common/subscriptions'
 import { useRename } from './queries'
-import { renameError } from './logic'
+import { nameAction, renameError } from './logic'
 import css from './Sheets.module.css'
 
 const FORM_ID = 'rename-form'
 
 /**
- * 弹层「备注」（原型 sheetRename）：候选名排除别的份已用的（不排除自己）；
- * 写明不填显示什么、填了只显示备注、在 App 里更新一次就能看到。空着保存就是清除备注、恢复默认名。
- * Sheet 一直挂着（开关只改 open），关掉时原生 dialog 才会把焦点还给点开它的按钮；
+ * 弹层「起名字 / 改名字」（原型 sheetRename；与卡上的按钮、「这一份」那一行同一个叫法 nameAction）：候选名排除别的份已用的（不排除自己）；
+ * 写明不填显示什么、填了只显示这个名字、在 App 里更新一次就能看到。空着保存就是清除名字、恢复默认名。
+ * 关掉后焦点由 ui/useModalDialog 还给点开它的按钮；
  * 底部「保存」用 form 属性提交里面那张表单，表单按这一份重建（key）。
  */
 export function RenameSheet({ sub, all, naming, site, onClose }: { sub: Subscription | null; all: readonly Subscription[]; naming: Naming; site: string; onClose: () => void }) {
@@ -21,7 +21,7 @@ export function RenameSheet({ sub, all, naming, site, onClose }: { sub: Subscrip
     <Sheet
       open={sub !== null}
       onClose={onClose}
-      title="备注"
+      title={sub ? nameAction(sub) : ''}
       dismissible={!rename.isPending}
       actions={
         <>
@@ -66,7 +66,7 @@ function RenameForm({
       { id: sub.id, label: value },
       {
         onSuccess: (r) => {
-          toast(r.label ? `已保存备注，App 里更新一次后显示「${r.client_name}」` : `已清除备注，App 里更新一次后恢复为「${r.client_name}」`)
+          toast(r.label ? `已保存名字，App 里更新一次后显示「${r.client_name}」` : `已清除名字，App 里更新一次后恢复为「${r.client_name}」`)
           onClose()
         },
         onError: (e) => setError(renameError(e)),
@@ -88,8 +88,8 @@ function RenameForm({
         {tail && ` · 链接 ····${tail}`}
       </p>
       <Input
-        aria-label="备注"
-        placeholder="备注，例如：妈妈的 iPad"
+        aria-label="名字"
+        placeholder="例如：妈妈的 iPad"
         maxLength={16}
         value={value}
         onChange={(e) => {

@@ -179,6 +179,7 @@
 
 /* 文字按钮（「先导入原来那份」「换一份」） */
 .textButton {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;
@@ -187,6 +188,13 @@
   font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
+}
+
+/* 字只有一行高，手机上按不准：点击区上下扩到 40 高，版面不动 */
+.textButton::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 20px) 0;
 }
 
 .textButton:hover {

@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { href } from '../../../core/router'
 import { useToast } from '../../../ui'
 import {
@@ -34,6 +35,7 @@ import { copyText } from '../../../core/clipboard'
 import { leftOf, type Naming } from '../common/purchase'
 import { importGuardNote, type Subscription, type SubscriptionLink } from '../common/subscriptions'
 import css from './Copy.module.css'
+import { nameAction } from './logic'
 import { TrafficMeter } from './Meter'
 import { PausedNote } from './Paused'
 import { UsageWeek } from './UsageWeek'
@@ -52,6 +54,8 @@ export function Copy(props: {
   linkPending?: boolean
   /** 站点名（眉标用） */
   site: string
+  /** 站点时区（useSiteTimeZone()），日期按它写、与用量柱同一口径；还没读到时退回浏览器本地 */
+  timeZone?: string
   actions: CopyActions
   /** 复制链接成功后的回调（页面接上开导入窗口；测试渲染不接） */
   onCopied?: (sub: Subscription) => void
@@ -64,7 +68,7 @@ export function Copy(props: {
   /** 已经排在最前 */
   isFront?: boolean
 }) {
-  const { sub, naming, link, linkPending = false, site, actions, hidden, tabId, onCopied, onFront, isFront } = props
+  const { sub, naming, link, linkPending = false, site, timeZone: tz, actions, hidden, tabId, onCopied, onFront, isFront } = props
   const toast = useToast()
   const now = new Date()
   // 订阅导入限时开着：不能自助换新链接（换链接会让已导入的节点全部失效，与防泄露冲突），复制链接时开导入窗口
@@ -75,7 +79,7 @@ export function Copy(props: {
   const leak = leakSources(sub, link)
   const reset = resetRow(sub, now)
   const boost = boostRow(sub, now)
-  const renewBtnText = renewText(sub, now)
+  const renewBtnText = renewText(sub, now, tz)
   // 本期流量用完：主按钮换成马上能恢复的那个办法（12-23 走查第 2 条），「添加到 App」退成次要
   const fix = !expired && leftOf(sub).left === 0 ? quickFix(sub, now) : null
   // 自己能恢复的暂停：主按钮是提示里的「恢复使用」，一张卡只留一个实心按钮
@@ -110,8 +114,8 @@ export function Copy(props: {
         /* A. 生效中的那份 */
         <Hero
           tone="live"
-          pill={pillText(sub, now)}
-          pillTone={expiryText(sub, now).tone === 'ok' ? 'plain' : 'bad'}
+          pill={pillText(sub, now, tz)}
+          pillTone={expiryText(sub, now, tz).tone === 'ok' ? 'plain' : 'bad'}
         >
           <Eyebrow className={css.eyebrow}>{eyebrowText(site, sub)}</Eyebrow>
           <div className={css.titleRow}>
@@ -119,7 +123,17 @@ export function Copy(props: {
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
           <TrafficMeter sub={sub} pace={trafficPace(sub, now)} />
-          <Meta size="sm" className={css.metaLine}>{metaLine(sub, now)}</Meta>
+          {/* 「到期 · 在线设备」按段不断开，只在段与段之间换行（375 宽时不会断成「台设备 / 在线」） */}
+          <Meta size="sm" className={css.metaLine}>
+            {metaLine(sub, now, tz)
+              .split(' · ')
+              .map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && ' · '}
+                  <span className={css.nowrap}>{part}</span>
+                </Fragment>
+              ))}
+          </Meta>
           {(() => {
             const next = nextUsageText(sub)
             return next ? <Meta size="sm" className={css.nextUsage}>{next}</Meta> : null
@@ -131,7 +145,7 @@ export function Copy(props: {
           {/* 提示块都排在流量和到期下面：换一种状态，流量数字不挪位 */}
           {sub.paused_by && <PausedNote sub={sub} />}
           {(() => {
-            const tip = lowTip(sub, now)
+            const tip = lowTip(sub, now, tz)
             if (!tip) return null
             return (
               <div className={css.lowTip} role="status">
@@ -222,7 +236,7 @@ export function Copy(props: {
             <h2 className={css.title}>{titleOf(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
-          <div className={css.gone}>{goneText(sub, now)}</div>
+          <div className={css.gone}>{goneText(sub, now, tz)}</div>
           <Meta className={css.scope}>{gone.note}</Meta>
           {showNameNudge && (
             <div className={css.nudge}>
@@ -331,7 +345,7 @@ export function Copy(props: {
         {!expired && sub.changeable && (
           <Row icon="swap" title="换个套餐" href={href(`/subs/${sub.id}/change`)} />
         )}
-        {!showNameNudge && <Row icon="edit" title="备注" onClick={() => actions.onRename(sub)} />}
+        {!showNameNudge && <Row icon="edit" title={nameAction(sub)} onClick={() => actions.onRename(sub)} />}
         {/* 不用拖也能换顺序；已经在最前时这一行留着，切页签不跳 */}
         {onFront &&
           (isFront ? (

@@ -152,6 +152,7 @@ function WithdrawForm({ summary, withdraw, withdrawKey, onDone }: {
   const cents = 'cents' in parsed ? parsed.cents : null
 
   function submitWithdraw() {
+    if (withdraw.isPending) return
     const checked = parseWithdrawAmount(amount, { min: summary.min_withdraw, available: summary.available })
     const detail = payout.trim()
     const payoutErr = payoutError(activeMethod, payout)
@@ -186,7 +187,16 @@ function WithdrawForm({ summary, withdraw, withdrawKey, onDone }: {
   }
 
   return (
-    <div data-slot="withdraw" className={cn('flex flex-col gap-5 text-foreground', SHEET_END)}>
+    // 表单：在金额或账号框里按回车等于点「申请提现」，没满最低额时同样提示
+    <form
+      data-slot="withdraw"
+      noValidate
+      className={cn('flex flex-col gap-5 text-foreground', SHEET_END)}
+      onSubmit={(e) => {
+        e.preventDefault()
+        submitWithdraw()
+      }}
+    >
       <div className="text-center">
         {/* 直接在大数字上填；底下的线一直在，看得出能填 */}
         <label className="inline-flex items-baseline gap-1 border-b-2 border-border-strong transition-colors focus-within:border-primary">
@@ -266,9 +276,9 @@ function WithdrawForm({ summary, withdraw, withdrawKey, onDone }: {
         }}
       />
       {errors.form && <ErrorText>{errors.form}</ErrorText>}
-      <Btn tone="hot" full busy={withdraw.isPending} onClick={submitWithdraw}>
+      <Btn type="submit" tone="hot" full busy={withdraw.isPending}>
         申请提现{cents !== null && <> <Num>{formatMoney(cents)}</Num></>}
       </Btn>
-    </div>
+    </form>
   )
 }

@@ -53,7 +53,7 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
   await step(page, 'A2', async () => {
     await page.getByRole('link', { name: /再买一份，分开用/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: '再买一份' })).toBeVisible()
-    await planCard(page, std.name).getByRole('link', { name: '购买', exact: true }).click()
+    await planCard(page, std.name).getByRole('link', { name: `购买${std.name}`, exact: true }).click()
     // 名下已有一份同款：默认「套餐名 2」，选填；清空了提交时仍用它，按钮不灰
     const name = page.getByLabel(/给它起个名字/)
     await expect(name).toHaveValue(`${std.name} 2`)

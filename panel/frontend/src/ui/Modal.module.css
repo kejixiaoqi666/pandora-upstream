@@ -52,9 +52,20 @@
   }
 }
 
-/* 弹窗开着时页面本身不滚动 */
+/* 弹窗开着时页面本身不滚动。
+ * 显示经典滚动条的系统上，html 的 scrollbar-gutter: stable（reset.css）在右边一直留着滚动条槽，换页、锁滚动都不横跳；
+ * 但槽在视口之外，fixed 的遮罩与 ::backdrop 怎么写宽都画不进去（Chrome 161 的 100vw 也扣掉了槽），槽里只画 html 的
+ * background-color（渐变、图片都不画），于是露出一条 15px 没变暗的亮边。开着时把这个底色换成「遮罩叠在底色上」的颜色：
+ * 遮罩的不透明色按它的不透明度混进底色。CSS 取不出颜色的不透明度当百分比用，只好照抄 tokens.css 里 --scrim 的 alpha，
+ * 改 --scrim 时同改这里。版面一像素不动，不碰 scrollbar-gutter（换页不跳由它守着） */
 :root:has(.overlay[open]) {
+  --scrim-alpha: 28%;
   overflow: hidden;
+  background-color: color-mix(in srgb, color(from var(--scrim) srgb r g b / 1) var(--scrim-alpha), var(--page-bg));
+}
+
+:root[data-theme='dark']:has(.overlay[open]) {
+  --scrim-alpha: 55%;
 }
 
 .panel {

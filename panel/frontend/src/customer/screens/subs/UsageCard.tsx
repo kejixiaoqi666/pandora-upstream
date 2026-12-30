@@ -4,7 +4,7 @@ import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { Empty } from '../../../ui'
 import { LoadError } from '../common/Blocks'
 import { useSubscriptionUsage } from '../common/subscriptions'
-import { buildUsageBars, bytesParts, projectUsage, type TrafficSummary } from '../common/traffic'
+import { buildUsageBars, bytesParts, projectUsage, type TrafficSummary, type UsageStop } from '../common/traffic'
 import css from './UsageCard.module.css'
 
 interface UsageCardProps {
@@ -16,9 +16,11 @@ interface UsageCardProps {
   expiresAt: string | null
   /** 开了付费流量重置才给「流量不够？」链到重置页 */
   resetPrice: number | null
+  /** 已到期或本期流量用完：不预测，只说用了多少 */
+  stop?: UsageStop | null
 }
 
-export function UsageCard({ subscriptionId, summary, resetAt, expiresAt, resetPrice }: UsageCardProps) {
+export function UsageCard({ subscriptionId, summary, resetAt, expiresAt, resetPrice, stop = null }: UsageCardProps) {
   const usage = useSubscriptionUsage(subscriptionId)
 
   if (usage.isPending) return <UsageSkeleton />
@@ -33,7 +35,7 @@ export function UsageCard({ subscriptionId, summary, resetAt, expiresAt, resetPr
 
   const report = usage.data
   const chart = buildUsageBars(report)
-  const projection = summary ? projectUsage(summary, report.avg_daily_bytes, resetAt, new Date(), expiresAt) : null
+  const projection = summary ? projectUsage(summary, report.avg_daily_bytes, resetAt, new Date(), expiresAt, stop) : null
   const dense = chart.bars.length > 40
 
   return (
@@ -47,7 +49,7 @@ export function UsageCard({ subscriptionId, summary, resetAt, expiresAt, resetPr
           {projection && (
             <div className={projection.short ? css.projectionShort : css.projection}>
               {projection.text}
-              {projection.short && resetPrice !== null && (
+              {projection.short && (resetPrice !== null || stop === 'used_up') && (
                 <a className={css.inlineLink} href={href(`/subs/${subscriptionId}/traffic`)}>
                   流量不够？
                 </a>

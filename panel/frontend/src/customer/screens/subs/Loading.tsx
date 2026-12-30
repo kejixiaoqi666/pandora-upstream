@@ -66,7 +66,7 @@ export function SubsSkeleton({ multi }: { multi: boolean }) {
             <Row icon="link" title="链接" sub="····0000 · App 里显示为 套餐名称" />
             <Row icon="chart" title="节点和每天用量" />
             <Row icon="swap" title="换个套餐" />
-            <Row icon="edit" title="备注" />
+            <Row icon="edit" title="起名字" />
           </Rows>
         </div>
       </div>

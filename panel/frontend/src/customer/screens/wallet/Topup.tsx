@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { cn } from '@/lib/utils'
 import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
@@ -28,6 +28,10 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
   const [methodChoice, setMethodChoice] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pay, setPay] = useState<PayState | null>(null)
+  // 金额框里按了回车、手续费还在报价：记下当时的金额，等报价回来再替他点一次主按钮（下面的 effect 接着做）。
+  // 改了金额、换了预设、关了弹层就作废，免得报价回来后按另一个金额或在弹层外悄悄建单
+  const enterQueued = useRef<string | null>(null)
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const amountText = preset === 'other' ? custom : String(preset)
   const parsed = parseTopupAmount(amountText)
@@ -49,7 +53,13 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
   // 填错了才说：正在打字时不催，停手 300 毫秒后再判
   const amountError = preset === 'other' && custom !== '' && amountText === settledAmount && 'error' in parsed ? parsed.error : null
 
+  function dropQueuedEnter() {
+    enterQueued.current = null
+    if (enterTimer.current !== null) clearTimeout(enterTimer.current)
+    enterTimer.current = null
+  }
   function choose(v: (typeof CHOICES)[number]) {
+    dropQueuedEnter()
     setPreset(v)
     setError(null)
   }
@@ -66,6 +76,7 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
     const p = parseTopupAmount(amountText)
     if ('error' in p) return setError(p.error)
     if (waiting) return
+    if (belowMin) return setError(`至少充 ${yuan(floor)}`)
     if (!method) return setError('暂无可用的支付方式')
     setError(null)
     const body = { amount: p.cents }
@@ -93,9 +104,30 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
     )
   }
 
+  const sheetShown = open && pay === null
+  useEffect(() => {
+    const queued = enterQueued.current
+    if (queued === null) return
+    if (!sheetShown || queued !== amountText) return dropQueuedEnter()
+    if (waiting) return
+    enterQueued.current = null
+    // 报价回来了：排到定时器回调里替他点（和 core/useDebounced 一样，不在 effect 里直接改状态）
+    if (!topup.isPending && !reopening) {
+      enterTimer.current = setTimeout(() => {
+        enterTimer.current = null
+        void recharge()
+      }, 0)
+    }
+  })
+  // 弹层关掉或卸载时，还没跑的那一次也取消
+  useEffect(() => {
+    if (!sheetShown) dropQueuedEnter()
+  }, [sheetShown])
+  useEffect(() => dropQueuedEnter, [])
+
   return (
     <>
-      <Sheet open={open && pay === null} onClose={view ? () => setView(null) : onClose} title={view ?? '充值'} dismissible={!topup.isPending && !reopening}>
+      <Sheet open={sheetShown} onClose={view ? () => setView(null) : onClose} title={view ?? '充值'} dismissible={!topup.isPending && !reopening}>
         {view ? <div className={SHEET_END}>{picker}</div> : (
           <div data-slot="topup" className={cn('flex flex-col gap-4 text-foreground', SHEET_END)}>
             <div className="text-center">
@@ -114,12 +146,21 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
                     aria-label="其他金额（元）"
                     aria-invalid={amountError !== null || undefined}
                     aria-describedby="topup-note"
-                    className="border-0 bg-transparent p-0 text-center text-figure-lg text-foreground tabular-nums outline-none placeholder:text-muted-foreground"
-                    style={{ width: `${Math.max(custom.length, 2)}ch` }}
+                    className="h-[1lh] border-0 bg-transparent p-0 text-left text-figure-lg text-foreground tabular-nums outline-none placeholder:text-muted-foreground"
+                    // 左对齐、宽度跟着字数：空着时光标停在占位「0」前面，不横在它中间；小数点比数字窄，少算半格
+                    style={{ width: `calc(${Math.max(custom.length - (custom.includes('.') ? 0.5 : 0), 1)}ch + 2px)` }}
                     value={custom}
                     onChange={(e) => {
                       setCustom(e.target.value.replace(/[^\d.]/g, ''))
                       setError(null)
+                      dropQueuedEnter()
+                    }}
+                    onKeyDown={(e) => {
+                      // 回车等于点主按钮；主按钮灰着时也说同一句原因（recharge 里判）
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                      e.preventDefault()
+                      if (waiting) enterQueued.current = amountText
+                      else if (!topup.isPending && !reopening) void recharge()
                     }}
                   />
                 ) : (
@@ -151,7 +192,8 @@ export function TopupSheet({ open, onClose }: { open: boolean; onClose: () => vo
                 )
               })}
             </div>
-            {amountCents !== undefined && picker}
+            {/* 金额还空着、填错时也画着付款方式那一行（PayMethodPicker 按等报价画刚才那一行），金额按钮和下面的主按钮不跟着上下跳 */}
+            {picker}
             {error && (
               <p className="m-0 text-label text-destructive" role="alert">
                 {error}

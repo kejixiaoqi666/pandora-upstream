@@ -73,8 +73,11 @@ function timeLeft(expiresAt: string | undefined, now: Date): string {
   return minutes > 0 ? `剩 ${minutes} 分钟` : '即将取消'
 }
 
-/** 待支付置顶：每张单两行，上行买的什么与多少钱，下行还剩多久与动作；后端 30 分钟不付自动取消 */
-export function PendingOrders({ onPay }: { onPay: (s: PayState) => void }) {
+/**
+ * 待支付置顶：每张单两行，上行买的什么与多少钱，下行还剩多久与动作；后端 30 分钟不付自动取消。
+ * hold：订单页还在等下面的列表，这块先不画，等两样都到了再一起出来（index.tsx 的 waiting）
+ */
+export function PendingOrders({ onPay, hold }: { onPay: (s: PayState) => void; hold: boolean }) {
   const open = useOpenOrders()
   const cancel = useCancelOrder()
   const toast = useToast()
@@ -83,7 +86,7 @@ export function PendingOrders({ onPay }: { onPay: (s: PayState) => void }) {
   const [confirming, setConfirming] = useState<OrderRow | null>(null)
   const [outcomes, setOutcomes] = useState<Record<string, QueryOutcome>>({})
 
-  if (open.isPending) return null
+  if (open.isPending || hold) return null
   if (open.isError) return <LoadError error={open.error} onRetry={() => void open.refetch()} what="待支付订单" />
   if (!open.data.orders.length) return null
   // 一屏至多一个实心主按钮：只有一张单时才用实心

@@ -42,16 +42,24 @@ export function DeviceList({ onQuickLogin }: { onQuickLogin: () => void }) {
         登录的设备
       </SectionTitle>
 
-      <Rows>
-        {sessions.isPending ? (
+      {sessions.isPending ? (
+        // 有几台设备事先不知道，占位行数怎么取都会和真行数对不上：最后一行「在新设备上登录」也画进占位，
+        // 列表回来时整块换成真的，不是把一行已经画好的往下推。下面的「通知」等分区由 index.tsx 等设备列表到了再画，
+        // 两样合起来，内容到了下面不挪（12-30 实测：占位 3 行、演示账号 4 台，下面整体下移 63px）
+        <Rows>
           <SkeletonOf label="设备加载中">
             {['这台设备的名字', '另一台设备', '第三台设备'].map((name) => (
               <div key={name} className={css.devItem}>
                 <Row icon="desk" title={name} sub="刚刚活跃" />
               </div>
             ))}
+            <div className="border-t border-border">
+              <Row icon="link" title="在新设备上登录" sub="扫码，不用输密码" />
+            </div>
           </SkeletonOf>
-        ) : (
+        </Rows>
+      ) : (
+        <Rows>
           <QueryView query={sessions} isEmpty={() => false} empty={null}>
             {(list) => {
               const current = list.find((s) => s.current)
@@ -88,12 +96,12 @@ export function DeviceList({ onQuickLogin }: { onQuickLogin: () => void }) {
               )
             }}
           </QueryView>
-        )}
-        {/* 分隔线自己画：上面是占位时不挨着 .devItem，靠相邻选择器会少这 1px */}
-        <div className="border-t border-border">
-          <Row icon="link" title="在新设备上登录" sub="扫码，不用输密码" onClick={onQuickLogin} />
-        </div>
-      </Rows>
+          {/* 分隔线自己画：上面是读取失败的提示时不挨着 .devItem，靠相邻选择器会少这 1px */}
+          <div className="border-t border-border">
+            <Row icon="link" title="在新设备上登录" sub="扫码，不用输密码" onClick={onQuickLogin} />
+          </div>
+        </Rows>
+      )}
 
       <RevokeConfirmSheet open={confirmOpen} session={target} onClose={() => setConfirmOpen(false)} />
       <RevokeOthersSheet open={othersOpen} onClose={() => setOthersOpen(false)} />

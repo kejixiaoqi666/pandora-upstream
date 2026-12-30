@@ -94,6 +94,16 @@ const onPhone = () => {
   return d === 'ios' || d === 'android'
 }
 
+/** 拼方式名进句子：中文和英文、数字相接处留一个空格（「打开 BTCPay 付款」「打开支付宝付款」） */
+function spaced(...parts: string[]): string {
+  return parts.reduce((s, p) => {
+    const a = s.slice(-1)
+    const b = p.slice(0, 1)
+    const gap = (/[A-Za-z0-9]/.test(a) && /\p{Script=Han}/u.test(b)) || (/\p{Script=Han}/u.test(a) && /[A-Za-z0-9]/.test(b))
+    return s + (gap ? ' ' : '') + p
+  })
+}
+
 const PANEL = 'mx-auto flex w-full max-w-[360px] flex-col gap-4 text-center text-label text-foreground [&_h3]:m-0 [&_p]:my-0'
 const QR = 'mx-auto size-60 rounded-xl border border-border'
 const NOTE = 'rounded-xl px-4 py-3 text-left'
@@ -300,9 +310,9 @@ export function PayPanel({ orderId, amount, method: initial, returnUrl, onPaid, 
           : null
   // 链上 USDT 的收银台上才有收款地址与它自己的二维码，钱包扫我们的码（收银台网址）没用：只给打开收银台的按钮
   const onChain = isOnChainMethod(method)
-  const qr = redirect && !onChain ? <QrCode value={redirect} label={`用${method.label}扫码付款`} className={QR} /> : null
+  const qr = redirect && !onChain ? <QrCode value={redirect} label={spaced('用', method.label, '扫码付款')} className={QR} /> : null
   // 电脑上的主按钮：整页跳到收银台
-  const openLabel = onChain ? '打开收银台' : phone ? `打开${method.label}付款` : '在这台电脑上打开收银台'
+  const openLabel = onChain ? '打开收银台' : phone ? spaced('打开', method.label, '付款') : '在这台电脑上打开收银台'
 
   function check() {
     setOutcome(null)
@@ -370,7 +380,7 @@ export function PayPanel({ orderId, amount, method: initial, returnUrl, onPaid, 
 
   return (
     <div className={PANEL} data-slot="pay-panel">
-      <Head label={`${method.label}付款`} amount={formatMoney(finalAmount)}>
+      <Head label={spaced(method.label, '付款')} amount={formatMoney(finalAmount)}>
         {!closed && !lapsed && order.data ? order.data.expires_at ? <Countdown until={order.data.expires_at} /> : '30 分钟内没付会自动取消，不会扣钱' : closed || lapsed ? null : '\u00a0'}
       </Head>
       {onChain && !closed && (

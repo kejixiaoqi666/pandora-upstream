@@ -40,6 +40,10 @@ export default function Orders({ rest }: CustomerScreenProps) {
   const returning = selected !== undefined && query.get('paid') === '1'
   const filter = FILTERS.find((f) => f.value === query.get('status'))?.value ?? 'all'
   const [pay, setPay] = useState<PayState | null>(null)
+  const pages = useOrderPages(filter)
+  // 待支付、列表两样都到了才画：到得有先后（1280 宽 slow 场景差 3 秒多），先到的那块会把下面已画好的顶下去。
+  // 迁移前的订单排在最下面，同样等着，不然它先画在骨架下面，列表一到又被推走
+  const waiting = useOpenOrders().isPending || pages.isPending
 
   const state: PayState | null = returning ? { phase: 'confirm', orderId: selected } : pay
   const closePay = () => {
@@ -49,9 +53,9 @@ export default function Orders({ rest }: CustomerScreenProps) {
 
   return (
     <div data-slot="orders" className="space-y-8 text-foreground">
-      <PendingOrders onPay={setPay} />
-      <OrderList filter={filter} selected={selected} />
-      <LegacyOrders />
+      <PendingOrders onPay={setPay} hold={waiting} />
+      <OrderList pages={pages} waiting={waiting} filter={filter} selected={selected} />
+      {!waiting && <LegacyOrders />}
       <PaymentModal state={state} onClose={closePay} />
     </div>
   )
@@ -69,14 +73,21 @@ const KIND_ICON: Record<OrderRow['kind'], IconName> = {
   node: 'plans',
 }
 
-function OrderList({ filter, selected }: { filter: OrderFilter; selected: string | undefined }) {
-  const pages = useOrderPages(filter)
+function OrderList({
+  pages,
+  waiting,
+  filter,
+  selected,
+}: {
+  pages: ReturnType<typeof useOrderPages>
+  waiting: boolean
+  filter: OrderFilter
+  selected: string | undefined
+}) {
   // 现在画着的是哪个筛选的结果：新的没回来时还是上一个
   const [shown, setShown] = useState(filter)
   if (shown !== filter && !pages.isPlaceholderData) setShown(filter)
   const hold = useSteadyRow(selected)
-  // 待支付那块排在上面：等它也回来再一起显示，列表不被顶下去
-  const waiting = useOpenOrders().isPending || pages.isPending
   // 只有迁移前的订单时，空状态说的是「本站还没有新订单」（同一查询键，下面那块共用缓存）
   const hasLegacy = (useLegacyOrders().data?.pages[0]?.total ?? 0) > 0
   const rows = pages.data?.pages.flatMap((p) => p.orders) ?? []
@@ -89,42 +100,53 @@ function OrderList({ filter, selected }: { filter: OrderFilter; selected: string
     return <Empty bare title={hasLegacy ? '迁移后还没有新订单' : '还没有订单'} action={<Btn href={href('/plans')}>去选购套餐</Btn>} />
   }
 
+  // 两样都没回来时筛选条也画成骨架，回来后整块换成真的：待支付有几张、有多高事先不知道，
+  // 不先画真筛选条：待支付一到就把它连同列表往下顶（12-30 实测 375 宽顶下 274px，layout-shift 0.249）；
+  // 也不先给待支付留一块占位：大多数没有待支付的人会看到它凭空出现又收回
+  if (waiting) {
+    return (
+      <ListSkeleton
+        rows={4}
+        label="订单加载中"
+        iconClass="max-sm:hidden"
+        tag={<Tag tone="neutral">已支付</Tag>}
+        head={<Segmented label="订单状态" options={FILTERS} value={filter} onChange={() => undefined} className="flex sm:inline-flex" />}
+      />
+    )
+  }
+
   return (
     <section aria-label="订单记录" className="space-y-6">
       <Segmented label="订单状态" options={FILTERS} value={filter} onChange={(f) => goto(selected, f)} className="flex sm:inline-flex" />
       {standalone && <StandaloneDetail id={selected} filter={filter} />}
-      {waiting ? (
-        <ListSkeleton rows={4} label="订单加载中" iconClass="max-sm:hidden" tag={<Tag tone="neutral">已支付</Tag>} />
-      ) : (
-        <QueryView
-          query={pages}
-          isEmpty={() => rows.length === 0}
-          empty={<p className="m-0 py-6 text-center text-label text-muted-foreground">{FILTERS.find((f) => f.value === shown)!.empty}</p>}
-        >
-          {() => (
-            <div key={shown} className="stagger-enter space-y-6">
-              {groupByMonth(rows).map((g) => (
-                <Month key={g.key} label={g.label} {...(g.paid > 0 ? { aside: `已支付 ${formatMoney(g.paid)}` } : {})}>
-                  {g.rows.map((o) => (
-                    <OrderLine
-                      key={o.id}
-                      order={o}
-                      open={o.id === selected}
-                      filter={filter}
-                      onTap={hold}
-                    />
-                  ))}
-                </Month>
-              ))}
-              {pages.hasNextPage && (
-                <MoreButton busy={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-                  显示更早的订单（还有 {total - rows.length} 笔）
-                </MoreButton>
-              )}
-            </div>
-          )}
-        </QueryView>
-      )}
+      <QueryView
+        query={pages}
+        isEmpty={() => rows.length === 0}
+        empty={<p className="m-0 py-6 text-center text-label text-muted-foreground">{FILTERS.find((f) => f.value === shown)!.empty}</p>}
+      >
+        {() => (
+          <div key={shown} className="stagger-enter space-y-6">
+            {groupByMonth(rows).map((g) => (
+              <Month key={g.key} label={g.label} {...(g.paid > 0 ? { aside: `已支付 ${formatMoney(g.paid)}` } : {})}>
+                {g.rows.map((o) => (
+                  <OrderLine
+                    key={o.id}
+                    order={o}
+                    open={o.id === selected}
+                    filter={filter}
+                    onTap={hold}
+                  />
+                ))}
+              </Month>
+            ))}
+            {pages.hasNextPage && (
+              <MoreButton busy={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
+                显示更早的订单（还有 {total - rows.length} 笔）
+              </MoreButton>
+            )}
+          </div>
+        )}
+      </QueryView>
     </section>
   )
 }

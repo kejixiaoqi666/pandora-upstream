@@ -5,6 +5,7 @@ import { href, navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Empty } from '../../../ui'
 import { usePageHead } from '../../head'
+import { useSiteTimeZone } from '../../queries'
 import { Btn } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { methodRows, paymentQuery, usableMethods, usePaymentMethods } from '../common/catalog'
@@ -102,6 +103,7 @@ function NodePriced({
   const client = useQueryClient()
   const payable = useOrderPayable()
   const intentKey = useIntentKey()
+  const timeZone = useSiteTimeZone()
   const tiers = sortTiers(quote.quotes)
   const [priceId, setPriceId] = useState<string | null>(() => (tiers.find((r) => r.price_id === requested) ?? tiers[0]!).price_id)
   const [useBalance, setUseBalance] = useState(true)
@@ -119,7 +121,7 @@ function NodePriced({
   const options = choosing ? placeOptions(item, h) : []
   const place = choosing ? (options.find((s) => s.id === placeChoice) ?? options[0] ?? null) : bound
   const name = item?.name ?? '独立节点'
-  const copy = nodeConfirmCopy({ item, name, row, place, naming: h.naming, now: new Date() })
+  const copy = nodeConfirmCopy({ item, name, row, place, naming: h.naming, timeZone })
   const split = balanceSplit(row, useBalance)
   const methods = usePaymentMethods(split.payable > 0 ? split.payable : undefined)
   const methodList = methods.data ?? []
@@ -142,7 +144,8 @@ function NodePriced({
     const ctx = doneQuery({ kind: 'node', subId: place?.id ?? null, was: row.previous_end, oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 0, until: row.period_end })
     const toPay = (orderId: string) => {
       armLaunch(orderId)
-      navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) } })
+      // replace：确认页不留在历史里，返回落到进确认页之前的那页（同 Confirm.tsx）
+      navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) }, replace: true })
     }
     setBusy(true)
     try {
@@ -152,7 +155,7 @@ function NodePriced({
       const order = await create.mutateAsync({ body, key: intentKey.keyFor(request) })
       intentKey.reset()
       void client.invalidateQueries({ queryKey: ['customer'] })
-      if (order.status === 'fulfilled') return navigate(`/checkout/done/${order.order_id}`, { query: ctx })
+      if (order.status === 'fulfilled') return navigate(`/checkout/done/${order.order_id}`, { query: ctx, replace: true })
       placedOrders.remember(intent, { orderId: order.order_id })
       toPay(order.order_id)
     } catch (e) {

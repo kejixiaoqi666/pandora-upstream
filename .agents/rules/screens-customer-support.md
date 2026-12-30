@@ -38,7 +38,7 @@ globs:
 
 消息：
 - 上方一行切换「通知 / 未读 N / 公告」（`components/ui` 的 `Segmented`，写在地址的 `tab=`），右边「类别」菜单（写在 `kind=`；只列有通知的类别，只有一类时不给）和文字按钮「全部已读」；公告页没有这两个。N 是 0 也写着，切换条不变宽；在「未读」里读掉的留在原处，换页签才收走。类别按 code 前缀分 订单 / 工单 / 套餐（`subscription.` `quota.` `traffic.`）/ 安全 / 其他（`noticeKinds`、`noticeKind`）。
-- 通知：一张卡，按浏览器本地日历日分「今天 / 昨天 / 近 7 天 / 更早」（`groupByDay`，`sent_at` 为 null 归更早）；先列 20 条，其余点「再看 N 条」。时间写「N 分钟前 / N 小时前 / N 天前」，一周以外月-日（`noticeTime`）；图标按 code（`notificationIcon`，不认识的用铃铛）。能点去详情的正文最多两行，没有去处的全部写出来（手机没有悬停）。未读：粗标题、圆点。已读且没有去处的一条不可点。空状态只有一句标题。
+- 通知：一张卡，按站点时区的日历日分「今天 / 昨天 / 近 7 天 / 更早」（`groupByDay`，`sent_at` 为 null 归更早）；先列 20 条，其余点「再看 N 条」。时间写「N 分钟前 / N 小时前 / N 天前」，一周以外月-日（`noticeTime`）；图标按 code（`notificationIcon`，不认识的用铃铛）。能点去详情的正文最多两行，没有去处的全部写出来（手机没有悬停）。未读：粗标题、圆点。已读且没有去处的一条不可点。空状态只有一句标题。
 - 公告：标题与日期一行，标签在下：置顶、critical 重要 / warning 注意 / notice 提示 / info 无标签（后台叫「普通」，两边叫法一致）；置顶与等级只靠标签说一次，不叠左侧色条与底色；正文完整显示（pre-line，不截断）。
 - 新站内信没有 SSE：外框铃铛 60 秒轮询 `['customer','notifications','unread']`（limit=1），消息页用 `['customer','notifications','list']`，写操作失效整个 `['customer','notifications']` 前缀让角标同步。
 

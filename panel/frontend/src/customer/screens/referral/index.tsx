@@ -7,7 +7,7 @@ import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { Empty, QueryView, Tag, Truncate, useToast } from '../../../ui'
 import { Btn, Num } from '../../kit'
-import { useCommission, useSiteConfig } from '../../queries'
+import { useCommission, useSiteConfig, useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { shortDate } from '../common/traffic'
 import { ListSkeleton, Month, MoreButton, ROW, RowContent } from '../orders/Parts'
@@ -240,14 +240,15 @@ function CommissionView({ available, pending, earned, note, canTransfer, canWith
 // 佣金记录：三类记录合并倒序、按月分组，和钱包的余额记录同一种行
 // ---------------------------------------------------------------------------
 function Records() {
-  const commission = useCommission(commissionRecords)
+  const timeZone = useSiteTimeZone()
+  const commission = useCommission((c) => commissionRecords(c, new Date(), timeZone))
   const [all, setAll] = useState(false)
   if (commission.isPending) return <ListSkeleton rows={4} label="佣金记录加载中" />
   return (
     <QueryView query={commission} empty={<Empty title="还没有佣金记录" description="好友通过你的链接注册并付款后，佣金会记在这里。" />}>
       {(rows) => (
         <div className="stagger-enter space-y-6">
-          {ledgerByMonth(all ? rows : rows.slice(0, PREVIEW)).map((g) => (
+          {ledgerByMonth(all ? rows : rows.slice(0, PREVIEW), timeZone).map((g) => (
             <Month key={g.key} label={g.label}>
               {g.rows.map((r) => (
                 <RecordRow key={r.key} record={r} />
@@ -316,6 +317,7 @@ function TxHash({ hash, url }: { hash: string; url?: string }) {
 function Friends() {
   const invite = useInvite()
   const summary = useCommission().data?.summary
+  const timeZone = useSiteTimeZone()
   const [all, setAll] = useState(false)
   if (invite.isPending) return <ListSkeleton rows={3} label="邀请的好友加载中" />
   return (
@@ -325,7 +327,7 @@ function Friends() {
           <Month label={summary ? `${summary.invitees} 人注册，${summary.paid_invitees} 人付过款` : '通过你的链接注册'}>
             {(all ? invitees : invitees.slice(0, PREVIEW)).map((p, i) => (
               <div key={`${p.bound_at}-${i}`} className={ROW}>
-                <RowContent icon="user" title={p.email} sub={`${shortDate(p.bound_at)} 注册`} />
+                <RowContent icon="user" title={p.email} sub={`${shortDate(p.bound_at, timeZone)} 注册`} />
               </div>
             ))}
           </Month>

@@ -7,7 +7,7 @@ import { Reveal, Tag, useToast } from '../../../ui'
 import { Bar, Btn, Icon, Rows, SectionTitle, Sheet } from '../../kit'
 import { ChoiceList } from '../common/Flow'
 import type { Holdings } from '../common/holdings'
-import { grantExpiry, grantStatus, grantTrafficView, useBindNodeGrant, useMyNodeGrants, type MyNodeGrant } from '../common/node-shop'
+import { grantExpiry, grantStatus, grantTrafficView, useBindNodeGrant, usedUpLastPeriod, useMyNodeGrants, type MyNodeGrant } from '../common/node-shop'
 import { useSubscriptionUsage } from '../common/subscriptions'
 import css from './NodeGrants.module.css'
 import sheetCss from './Sheets.module.css'
@@ -113,7 +113,7 @@ function GrantActions({ g, onBind }: { g: MyNodeGrant; onBind: () => void }) {
         </Btn>
       )}
       {renew && (
-        <Btn size="sm" tone="soft" href={href('/plans', { kind: 'node' })}>
+        <Btn size="sm" tone={g.state === 'paused' && usedUpLastPeriod(g) ? 'primary' : 'soft'} href={href('/plans', { kind: 'node' })}>
           续费
         </Btn>
       )}

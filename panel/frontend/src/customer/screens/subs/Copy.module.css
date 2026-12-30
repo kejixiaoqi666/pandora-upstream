@@ -68,6 +68,10 @@
   margin-top: var(--space-12);
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 .scope {
   margin-top: var(--space-8);
 }
@@ -183,7 +187,9 @@
   display: inline-flex;
   align-items: center;
   align-self: center;
-  height: 30px;
+  /* 点击区 40 高；没有底色，上下各收回 5px，行高与字的位置不变 */
+  height: 40px;
+  margin-block: -5px;
   padding: 0 var(--space-12);
   border-radius: 8px;
   cursor: pointer;

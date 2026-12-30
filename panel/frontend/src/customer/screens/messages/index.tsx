@@ -6,6 +6,7 @@ import { navigate, useHashLocation } from '../../../core/router'
 import { failureText } from '../../../core/error-ref'
 import { Empty, Menu, QueryView, Tag, useToast } from '../../../ui'
 import { Icon, IconDisc, Rows } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { SEVERITY_LABEL, useAnnouncements } from '../common/announcements'
 import { shortDate } from '../common/traffic'
 import { useMarkAllRead, useMarkRead, useNotifications, type Notification } from './queries'
@@ -14,8 +15,9 @@ import { groupByDay, KIND_LABEL, messageKind, messageTab, noticeKind, noticeKind
 // 消息：一行切换（通知 / 未读 / 公告）加「类别」菜单，都写在地址里；下面一张卡按天分组。
 // 全部与未读并成一组切换、正文留两行参考 Deel 的通知页；类别收进一个按钮参考 Attio。
 
+// 文字按钮：字不变，点击区至少 40 高（「类别」是筛选唯一的入口；Menu 的 .trigger 把内边距清成 0，所以靠 min-height 撑）
 const TEXT_BUTTON =
-  'shrink-0 cursor-pointer rounded-lg py-2 text-label font-semibold text-brand-ink outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default disabled:font-normal disabled:text-muted-foreground'
+  'shrink-0 cursor-pointer rounded-lg py-2 min-h-10 text-label font-semibold text-brand-ink outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default disabled:font-normal disabled:text-muted-foreground'
 
 const go = (tab: MessageTab, kind: NoticeKind | null) =>
   navigate('/messages', { query: { ...(tab === 'notifications' ? {} : { tab }), ...(kind && tab !== 'announcements' ? { kind } : {}) }, replace: true })
@@ -44,8 +46,8 @@ export default function Messages() {
           }}
           options={[
             { value: 'notifications', label: '通知' },
-            // 数字一直占着位置（没有也写 0），变化时「公告」不左右挪
-            { value: 'unread', label: notifications.isPending ? <>未读 <span className="invisible">0</span></> : `未读 ${unread}` },
+            // 数字一直占着位置（没有也写 0），变化时「公告」不左右挪；没读到（加载中、读取失败）时不写数字，免得把失败说成「没有未读」
+            { value: 'unread', label: notifications.data ? `未读 ${unread}` : <>未读 <span className="invisible">0</span></> },
             { value: 'announcements', label: '公告' },
           ]}
         />
@@ -165,14 +167,15 @@ function NotificationList({ unreadOnly, kind, kept, onRead }: { unreadOnly: bool
 
 /** 一张卡装下所有分组，组名是卡里的一行小字 */
 function NoticeCard({ list, onOpen }: { list: Notification[]; onOpen: (n: Notification) => void }) {
+  const timeZone = useSiteTimeZone()
   return (
     <div data-slot="notice-card" className="mt-4 animate-enter overflow-hidden rounded-[20px] bg-card shadow-[var(--lift)]">
-      {groupByDay(list).map((g) => (
+      {groupByDay(list, new Date(), timeZone).map((g) => (
         <section key={g.label} aria-label={g.label} className="border-border not-first:border-t">
           <h3 className="px-4 pt-3 text-label font-normal text-muted-foreground min-[960px]:px-6 min-[960px]:pt-4">{g.label}</h3>
           <ul className="divide-y divide-border">
             {g.items.map((n) => (
-              <NoticeRow key={n.id} n={n} onOpen={onOpen} />
+              <NoticeRow key={n.id} n={n} onOpen={onOpen} timeZone={timeZone} />
             ))}
           </ul>
         </section>
@@ -182,7 +185,7 @@ function NoticeCard({ list, onOpen }: { list: Notification[]; onOpen: (n: Notifi
 }
 
 /** 一条通知：点了有详情页可去的正文最多两行，没有的全部写出来（手机没有悬停）；未读是粗标题加圆点 */
-function NoticeRow({ n, onOpen }: { n: Notification; onOpen: (n: Notification) => void }) {
+function NoticeRow({ n, onOpen, timeZone }: { n: Notification; onOpen: (n: Notification) => void; timeZone: string | undefined }) {
   const unread = !n.read_at
   const linked = notificationTarget(n.code, n.target) !== null
   const row = 'flex w-full items-start gap-3 px-4 py-4 text-left min-[960px]:px-6'
@@ -194,7 +197,7 @@ function NoticeRow({ n, onOpen }: { n: Notification; onOpen: (n: Notification) =
           {unread && <span className="sr-only">未读：</span>}
           <b className={cn('min-w-0 flex-1 text-body wrap-anywhere', unread ? 'font-semibold text-foreground' : 'font-normal text-muted-foreground')}>{n.subject}</b>
           <span className="flex shrink-0 items-center gap-2 text-label text-muted-foreground">
-            {n.sent_at ? noticeTime(n.sent_at) : ''}
+            {n.sent_at ? noticeTime(n.sent_at, new Date(), timeZone) : ''}
             {unread && <i aria-hidden="true" className="size-2 rounded-full bg-foreground" />}
           </span>
         </span>
@@ -226,6 +229,7 @@ function NoticeRow({ n, onOpen }: { n: Notification; onOpen: (n: Notification) =
 // ---------------------------------------------------------------------------
 function AnnouncementList() {
   const announcements = useAnnouncements()
+  const timeZone = useSiteTimeZone()
   return (
     <QueryView query={announcements} rows={3} empty={<EmptyCard title="暂时没有公告" />}>
       {(list) => (
@@ -236,7 +240,7 @@ function AnnouncementList() {
               <li key={a.id} className="p-4 min-[960px]:px-6">
                 <div className="flex items-baseline gap-3">
                   <b className="min-w-0 flex-1 text-body font-semibold wrap-anywhere">{a.title}</b>
-                  <span className="shrink-0 text-label text-muted-foreground tabular-nums">{a.published_at ? shortDate(a.published_at) : ''}</span>
+                  <span className="shrink-0 text-label text-muted-foreground tabular-nums">{a.published_at ? shortDate(a.published_at, timeZone) : ''}</span>
                 </div>
                 {(a.pinned || label) && (
                   <div className="mt-2 flex gap-2">

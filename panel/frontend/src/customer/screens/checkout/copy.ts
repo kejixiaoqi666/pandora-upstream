@@ -24,6 +24,8 @@ interface ConfirmCtx {
   naming: Naming
   held: readonly Subscription[]
   now: Date
+  /** 站点时区（useSiteTimeZone()），日期都按它写 */
+  timeZone?: string
 }
 
 export type Note = string | { b: string; rest: string }
@@ -52,11 +54,11 @@ const isExpired = (sub: Subscription | undefined) => sub !== undefined && !isLiv
 const tier = (row: QuoteRow) => periodLabel(row.interval, row.interval_count)
 
 /** 哨兵远期日期不显示，显示「永久」 */
-const showEnd = (iso: string | null | undefined, now: Date) => {
+const showEnd = (iso: string | null | undefined, now: Date, timeZone: string | undefined) => {
   if (!iso) return ''
   const y = new Date(iso).getUTCFullYear()
   if (y >= 2090) return '永久'
-  return day(iso, now)
+  return day(iso, now, timeZone)
 }
 
 /** 套餐每期流量；没有目录时按这一份的额度 */
@@ -78,9 +80,9 @@ function isUpgrade(plan: Plan | undefined, oldPlan: Plan | undefined, row: Quote
 }
 
 /** 一次性套餐的有效期行文案 */
-function validityRow(row: QuoteRow, now: Date): { k: string; v: string } {
+function validityRow(row: QuoteRow, now: Date, timeZone: string | undefined): { k: string; v: string } {
   if (row.validity_days === null) return { k: '有效期', v: '永久有效' }
-  const end = showEnd(row.period_end, now)
+  const end = showEnd(row.period_end, now, timeZone)
   return { k: '有效期', v: `今天起 ${row.validity_days} 天，到 ${end}` }
 }
 
@@ -94,21 +96,21 @@ export function tierNote(target: Target, row: QuoteRow): string {
 const SAME_LINK = { k: '链接', v: '不变' }
 
 export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
-  const { target, sub, plan, row, naming, now } = c
+  const { target, sub, plan, row, naming, now, timeZone } = c
   const m = naming.multi
   if (target.kind === 'renew' && sub) {
     const expired = isExpired(sub)
-    const end = row.period_end ? showEnd(row.period_end, now) : ''
-    const prev = sub.current_period_end ? day(sub.current_period_end, now) : ''
+    const end = row.period_end ? showEnd(row.period_end, now, timeZone) : ''
+    const prev = sub.current_period_end ? day(sub.current_period_end, now, timeZone) : ''
     const verb = expired ? '恢复使用' : '续费'
     const planLeft = pickTrafficQuota(sub.quotas)?.remaining
     // 本期流量到清零那天为止（next_reset_at）：提前续过一次的，到期日已往后延，本期照旧在原来那天结束（与 Traffic.tsx 同口径）
     const resetAt = sub.next_reset_at ?? sub.current_period_end
-    const reset = resetAt ? day(resetAt, now) : ''
+    const reset = resetAt ? day(resetAt, now, timeZone) : ''
     return {
       title: verb,
       verb,
-      item: { name: titleOf(sub), facts: `${sub.label ? `${sub.plan_name} · ` : ''}${trafficOf(plan, sub)} · ${devicesFact(sub.device_limit)}`, pill: expired ? '已到期' : expiryText(sub, now).main },
+      item: { name: titleOf(sub), facts: `${sub.label ? `${sub.plan_name} · ` : ''}${trafficOf(plan, sub)} · ${devicesFact(sub.device_limit)}`, pill: expired ? '已到期' : expiryText(sub, now, timeZone).main },
       rows: [...(m ? [{ k: '给', v: naming.dn(sub) }] : []), { k: `${sub.plan_name} · ${tier(row)}`, v: money(row.subtotal) }, { k: '到期日', v: expired ? `今天起，到 ${end}` : `${prev} → ${end}` }, SAME_LINK],
       notes:
         !expired && planLeft !== null && planLeft !== undefined
@@ -128,12 +130,12 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
         : left === null
           ? `加 ${gb(add)}`
           : `剩 ${gb(left)} → 加完 ${gb(left + add)}`
-    const prevEnd = sub.current_period_end ? day(sub.current_period_end, now) : ''
+    const prevEnd = sub.current_period_end ? day(sub.current_period_end, now, timeZone) : ''
     const validityV =
       sub.permanent || row.validity_days === null
         ? '永久'
         : row.period_end
-          ? `${prevEnd} → ${showEnd(row.period_end, now)}`
+          ? `${prevEnd} → ${showEnd(row.period_end, now, timeZone)}`
           : prevEnd
     return {
       title: `叠加到${who}`,
@@ -156,8 +158,8 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
   if (target.kind === 'change' && sub && plan) {
     const op = sub.plan_name
     const np = plan.name
-    const end = row.period_end ? showEnd(row.period_end, now) : ''
-    const prev = showEnd(sub.current_period_end, now)
+    const end = row.period_end ? showEnd(row.period_end, now, timeZone) : ''
+    const prev = showEnd(sub.current_period_end, now, timeZone)
     const up = isUpgrade(plan, c.oldPlan, row, sub)
     const expired = isExpired(sub)
     const onceTarget = plan.kind === 'one_time'
@@ -231,7 +233,7 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
   if (target.kind === 'new' && plan) {
     const held = c.held
     const once = plan.kind === 'one_time'
-    const endRow = once ? validityRow(row, now) : { k: '到期日', v: `今天起，到 ${row.period_end ? showEnd(row.period_end, now) : ''}` }
+    const endRow = once ? validityRow(row, now, timeZone) : { k: '到期日', v: `今天起，到 ${row.period_end ? showEnd(row.period_end, now, timeZone) : ''}` }
     const tierLabel = once ? '一次性' : tier(row)
     return {
       item: { name: plan.name, facts: `${once ? '一次性 · ' : ''}${planTraffic(plan)} · ${devicesFact(plan.max_devices)}` },

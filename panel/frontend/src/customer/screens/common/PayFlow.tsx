@@ -75,15 +75,20 @@ export function PaymentModal({
 }) {
   // choose 态选定后在弹窗内部转成 redirect；换了订单或关掉就作废
   const [picked, setPicked] = useState<{ orderId: string; method: PaymentMethod } | null>(null)
+  // 回跳确认等久了点「继续付款」：同一张单转成 choose 态
+  const [resumed, setResumed] = useState<Extract<PayState, { phase: 'choose' }> | null>(null)
+  // 回跳确认按地址里的那张单一直查（继续付款以后也查），付掉了就回到成功态
+  const confirm = useConfirmation(given?.phase === 'confirm' ? given.orderId : undefined)
+  const chosen: PayState | null = given?.phase === 'confirm' && resumed?.orderId === given.orderId && !confirm.paid ? resumed : given
   const state: PayState | null =
-    given?.phase === 'choose' && picked?.orderId === given.orderId
-      ? { phase: 'redirect', orderId: given.orderId, orderNo: given.orderNo, amount: given.amount, method: picked.method }
-      : given
+    chosen?.phase === 'choose' && picked?.orderId === chosen.orderId
+      ? { phase: 'redirect', orderId: chosen.orderId, orderNo: chosen.orderNo, amount: chosen.amount, method: picked.method }
+      : chosen
   const close = () => {
     setPicked(null)
+    setResumed(null)
     onClose()
   }
-  const confirm = useConfirmation(state?.phase === 'confirm' ? state.orderId : undefined)
   // 付款面板里轮询到已付：就地换成成功态
   const [paidHere, setPaidHere] = useState<string | null>(null)
   const [view, setView] = useState<PickerView>(null)
@@ -121,7 +126,9 @@ export function PaymentModal({
             />
           ))}
         {state?.phase === 'done' && <Done orderId={state.orderId} onClose={close} />}
-        {state?.phase === 'confirm' && <Confirming confirm={confirm} onClose={close} />}
+        {state?.phase === 'confirm' && (
+          <Confirming confirm={confirm} onClose={close} onResume={(o) => setResumed({ phase: 'choose', orderId: o.id, orderNo: o.order_no, amount: o.payable_amount })} />
+        )}
       </div>
     </Sheet>
   )
@@ -141,6 +148,9 @@ function Done({ orderId, onClose }: { orderId: string; onClose: () => void }) {
   return <SuccessBody order={order.data} loading={order.isPending} onClose={onClose} />
 }
 
+/** 付完点「完成」去哪：充值回钱包看余额，其余（套餐、叠加、重置、节点……）去我的套餐 */
+const afterPaid = (kind: OrderDetail['kind'] | undefined) => (kind === 'topup' ? '/wallet' : '/subs')
+
 function SuccessBody({ order, loading, onClose }: { order: OrderDetail | undefined; loading: boolean; onClose: () => void }) {
   const tz = useSiteTimeZone()
   return (
@@ -155,7 +165,7 @@ function SuccessBody({ order, loading, onClose }: { order: OrderDetail | undefin
         data-autofocus
         onClick={() => {
           onClose()
-          navigate('/subs')
+          navigate(afterPaid(order?.kind))
         }}
       >
         完成
@@ -170,11 +180,15 @@ function SuccessBody({ order, loading, onClose }: { order: OrderDetail | undefin
 const POLL_MS = 3000
 
 const POLL_LIMIT_MS = 120_000
+/** 回跳后这么久还没到账：多半是在收银台取消了或没付完，改口「还没收到付款」并给「继续付款」，后台照旧查满 2 分钟 */
+const SLOW_MS = 8000
 
 function useConfirmation(orderId: string | undefined) {
   // 超时按订单记：同一个弹窗里换了订单，新订单重新计满 2 分钟
   const [timedOutFor, setTimedOutFor] = useState<string | null>(null)
   const timedOut = orderId !== undefined && timedOutFor === orderId
+  const [slowFor, setSlowFor] = useState<string | null>(null)
+  const slow = orderId !== undefined && slowFor === orderId
   const order = useOrder(orderId, timedOut ? false : POLL_MS)
   const refresh = useRefreshAccount()
   const status = order.data?.status
@@ -184,18 +198,23 @@ function useConfirmation(orderId: string | undefined) {
   useEffect(() => {
     if (orderId === undefined) return
     const timer = setTimeout(() => setTimedOutFor(orderId), POLL_LIMIT_MS)
-    return () => clearTimeout(timer)
+    const slowTimer = setTimeout(() => setSlowFor(orderId), SLOW_MS)
+    return () => {
+      clearTimeout(timer)
+      clearTimeout(slowTimer)
+    }
   }, [orderId])
   // 转为已支付、或套餐停售转了余额时刷新余额、套餐
   const refunded = order.data !== undefined && isPlanArchivedRefund(order.data)
   useEffect(() => {
     if (paid || refunded) refresh()
   }, [paid, refunded]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { order, status, paid, closed, timedOut }
+  return { order, status, paid, closed, timedOut, slow }
 }
 
-function Confirming({ confirm, onClose }: { confirm: ReturnType<typeof useConfirmation>; onClose: () => void }) {
-  const { order, status, paid, closed, timedOut } = confirm
+/** onResume：订单还能付时「继续付款」，回到选付款方式、再进付款面板（还是这张单） */
+function Confirming({ confirm, onClose, onResume }: { confirm: ReturnType<typeof useConfirmation>; onClose: () => void; onResume: (o: OrderDetail) => void }) {
+  const { order, status, paid, closed, timedOut, slow } = confirm
   if (paid) return <SuccessBody order={order.data} loading={false} onClose={onClose} />
 
   const message = order.isError
@@ -212,15 +231,32 @@ function Confirming({ confirm, onClose }: { confirm: ReturnType<typeof useConfir
         ? '支付结果确认中，可稍后在订单中查看。'
         : null
 
+  // 还在等、订单仍待付：过了几秒还没到账就不再说「一般几秒就好」，给继续付款的入口；后台照旧在查，到账了照样变成功
+  const unpaid = !message && slow && order.data?.status === 'pending_payment' ? order.data : null
+
   return (
     <div className={BODY}>
-      <div role="status" className="text-body">{message ?? '正在确认支付结果，一般几秒就好…'}</div>
+      <div role="status" className="text-body">
+        {unpaid ? (
+          <>
+            <b className="block font-semibold">还没收到付款</b>
+            <span className="text-label text-muted-foreground">没付完的话可以继续付款；已经付了的，到账后这里会自己更新。</span>
+          </>
+        ) : (
+          (message ?? '正在确认支付结果，一般几秒就好…')
+        )}
+      </div>
       {order.data && (
         <div className="text-label text-muted-foreground">
           订单 {order.data.order_no} · {formatMoney(order.data.payable_amount)}
         </div>
       )}
-      <Btn tone="soft" full onClick={onClose} data-autofocus>
+      {unpaid && (
+        <Btn tone="primary" full onClick={() => onResume(unpaid)}>
+          继续付款
+        </Btn>
+      )}
+      <Btn tone="soft" full onClick={onClose} data-autofocus={!unpaid || undefined}>
         {message ? '查看订单' : '稍后查看'}
       </Btn>
       {order.data && isPlanArchivedRefund(order.data) && (

@@ -1,6 +1,7 @@
 import { href } from '../../../core/router'
 import { Empty } from '../../../ui'
 import { usePageHead } from '../../head'
+import { useSiteTimeZone } from '../../queries'
 import { Btn, Hero, Meta, Row, Rows } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { gb, planTraffic, usePlans } from '../common/catalog'
@@ -43,12 +44,13 @@ export function Traffic({ id }: { id: string }) {
 }
 
 function TrafficBody({ sub, naming }: { sub: Subscription; naming: ReturnType<typeof useHoldings>['naming'] }) {
+  const timeZone = useSiteTimeZone()
   const boost = boostRow(sub)
   // 下一期从流量清零那天起（next_reset_at）：提前续过费的，那天自动开新一期；最后一期要续上才有
   const nextCycle = sub.next_reset_at
     ? sub.current_period_end && new Date(sub.next_reset_at) < new Date(sub.current_period_end)
-      ? `${day(sub.next_reset_at)}起`
-      : `${day(sub.next_reset_at)}续上后`
+      ? `${day(sub.next_reset_at, undefined, timeZone)}起`
+      : `${day(sub.next_reset_at, undefined, timeZone)}续上后`
     : null
   return (
     <div data-slot="traffic" className="flex w-full flex-col gap-4">

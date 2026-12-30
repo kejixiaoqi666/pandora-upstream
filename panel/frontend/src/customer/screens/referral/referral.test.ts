@@ -290,7 +290,7 @@ describe('佣金记录', () => {
       }),
     )
     expect(rows.map((r) => [r.title, r.ref, r.amount, r.status, r.tone, r.icon])).toEqual([
-      ['转入余额', undefined, -5000, '已完成', 'minus', 'wallet'],
+      ['佣金转入余额', undefined, -5000, '已完成', 'minus', 'wallet'],
       ['好友付款返佣', 'PD-24101', 1180, '可用', 'plus', 'gift'],
       ['提现', '支付宝', -12000, '已打款', 'minus', 'out'],
     ])

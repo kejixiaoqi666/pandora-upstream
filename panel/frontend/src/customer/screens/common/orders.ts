@@ -4,43 +4,41 @@ import { formatDate, formatDateTime, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { ordersPageSchema, orderRowSchema, PENDING_ORDERS_KEY, type OrderRow } from '../../queries'
 import { endsIntent } from './intent'
+import { periodLabel } from './purchase'
 
 // 订单行与列表页的 schema、待支付查询键归外框 customer/queries.ts（侧栏待支付数与这里同一个键，只留一份定义），这里转出给页面用
 export { ORDER_STATUSES, orderRowSchema, ordersPageSchema, type OrderRow } from '../../queries'
 
-/** 价格周期 → 「月付 / 季付 / 年付」；billing_interval 取值见 00003 的 CHECK。 */
-const NAMED_PERIODS: Readonly<Record<string, string>> = {
-  'month:1': '月付',
-  'month:3': '季付',
-  'quarter:1': '季付',
-  'month:6': '半年付',
-  'month:12': '年付',
-  'year:1': '年付',
-}
-const PERIOD_UNITS: Readonly<Record<string, string>> = { day: '天', week: '周', month: '个月', quarter: '个季度', year: '年' }
-
+/**
+ * 买多久：与确认页档位同一套说法（purchase.ts 的 periodLabel：1 个月 / 3 个月 / 半年 / 1 年），不写「月付、季付」；
+ * billing_interval 取值见 00008 的 CHECK（day / week / month / quarter / year / one_time），季度按 3 个月说。
+ */
 export function intervalLabel(interval: string | undefined, count = 1): string {
   if (!interval) return ''
   if (interval === 'one_time') return '一次性'
-  const named = NAMED_PERIODS[`${interval}:${count}`]
-  if (named) return named
-  const unit = PERIOD_UNITS[interval]
-  return unit ? `${count} ${unit}` : ''
+  if (interval === 'quarter') return periodLabel('month', count * 3)
+  if (interval === 'week') return `${count} 周`
+  return interval === 'day' || interval === 'month' || interval === 'year' ? periodLabel(interval, count) : ''
 }
 
-/** 契约用户端-04 的标题映射；plan_name 缺席时为空串，商品名 Go 无 omitempty 恒在。 */
+const RESET_ITEM_PREFIX = '流量重置 · '
+
+/** 契约用户端-04 的标题映射；plan_name 缺席时为空串，商品名 Go 无 omitempty 恒在。叫法照 docs/glossary.md：「换套餐」「重置本期流量」 */
 export function orderTitle(o: Pick<OrderRow, 'kind' | 'plan_name' | 'item_name' | 'interval' | 'interval_count'>): string {
   const plan = o.plan_name ?? ''
   const period = intervalLabel(o.interval, o.interval_count)
   switch (o.kind) {
     case 'topup':
       return '余额充值'
-    case 'traffic_reset':
-      return o.item_name
+    // 商品名（plan_name 也是它）是后端快照「流量重置 · <套餐名>」（Go reset_order.go），用户端说「重置本期流量」（与我的套餐卡上的按钮同名）
+    case 'traffic_reset': {
+      const name = o.item_name.startsWith(RESET_ITEM_PREFIX) ? o.item_name.slice(RESET_ITEM_PREFIX.length) : ''
+      return name ? `${name} · 重置本期流量` : '重置本期流量'
+    }
     case 'upgrade':
-      return `${plan} · 变更套餐`
+      return `${plan} · 换套餐`
     case 'renewal':
-      return `${plan} · ${period ? `${period}续费` : '续费'}`
+      return `${plan} · ${period ? `续费 ${period}` : '续费'}`
     case 'stack':
       return `叠加 · ${plan || o.item_name}`
     // 加油包与独立节点：没有套餐名可拼，直接用后端快照的商品名
@@ -93,6 +91,9 @@ export const orderDetailSchema = z.object({
     subscription_id: z.string().nullable(),
     // 套餐归档转余额（cancel_reason=plan_archived）时扣下不退的支付手续费（分），其余订单为 0
     surcharge_kept: z.number().int().optional(),
+    // 只有换套餐单有（Go omitempty，与建单响应同名同义）：原套餐没用完、抵掉的钱；抵完新价多出、履约时退回余额的钱（分）
+    proration_credit: z.number().int().optional(),
+    balance_refund: z.number().int().optional(),
   }),
 })
 export type OrderDetail = z.output<typeof orderDetailSchema>['order']
@@ -331,11 +332,12 @@ export function orderResult(o: Pick<OrderDetail, 'status' | 'kind' | 'cancel_rea
 // 收款记录库里只有 succeeded（00012_payment.sql）；认不出的原样显示
 const PAYMENT_STATUS: Readonly<Record<string, string>> = { succeeded: '成功' }
 
-/** 收据金额行（样稿 .rc-ln）：minus 为真时金额前写「−」；total 是底下加粗的合计行；code 是优惠码小标签 */
+/** 收据金额行（样稿 .rc-ln）：minus 为真时金额前写「−」、plus 写「+」；total 是底下加粗的合计行；code 是优惠码小标签 */
 export interface ReceiptLine {
   k: string
   v: string
   minus?: boolean
+  plus?: boolean
   total?: boolean
   code?: string
 }
@@ -359,8 +361,9 @@ export interface Receipt {
  * 展开收据（样稿 .rc）：
  * - 「实付」是渠道实收（payments 合计，与完成页 paidText 同口径），不是 paid_amount（库里恒等于订单总额、含余额那部分）；
  *   全部用余额付的写「全部用余额」（审计 #6）。
- * - 换套餐单（upgrade）的总额里扣了「原套餐没用完的部分」，详情里没有这一项，前端不用差值去算：
- *   不写「原价」，改写「订单金额」= total_amount，优惠只作说明（已含在订单金额里），再列余额与实付（审计 #7）。
+ * - 换套餐单（upgrade）照确认页的账单列：原价、优惠、「原套餐没用完的部分」（proration_credit），抵完新价还多出的写
+ *   「多出的退回余额」（balance_refund，履约时进钱包；只在已支付时写，待付与取消的单还没退）。旧后端不带这两项时
+ *   不用差值去算：不写「原价」，改写「订单金额」= total_amount，优惠只作说明（已含在订单金额里）（审计 #7）。
  * - 已取消 / 超时的单，冻结的余额已退回，写「用了余额（已退回）」；待支付的单底下写「还要付」。
  */
 export function orderReceipt(o: OrderDetail, timeZone?: string): Receipt {
@@ -370,12 +373,14 @@ export function orderReceipt(o: OrderDetail, timeZone?: string): Receipt {
   const closed = !paid && !pending
   const lines: ReceiptLine[] = []
   const code = o.coupon_code
-  if (o.kind === 'upgrade') {
+  if (o.kind === 'upgrade' && o.proration_credit === undefined) {
     lines.push({ k: '订单金额', v: money(o.total_amount) })
     if (o.discount_amount > 0) lines.push({ k: '其中优惠', v: money(o.discount_amount), ...(code ? { code } : {}) })
   } else {
     lines.push({ k: '原价', v: money(o.items.reduce((n, i) => n + i.line_amount, 0)) })
     if (o.discount_amount > 0) lines.push({ k: '优惠', v: money(o.discount_amount), minus: true, ...(code ? { code } : {}) })
+    if (o.proration_credit) lines.push({ k: '原套餐没用完的部分', v: money(o.proration_credit), minus: true })
+    if (paid && o.balance_refund) lines.push({ k: '多出的退回余额', v: money(o.balance_refund), plus: true })
   }
   if (o.balance_applied > 0) lines.push({ k: closed ? '用了余额（已退回）' : '用了余额', v: money(o.balance_applied), minus: true })
   if (paid) {

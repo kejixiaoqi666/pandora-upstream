@@ -4,7 +4,7 @@ import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { Empty } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn } from '../../kit'
-import { useBalance } from '../../queries'
+import { useBalance, useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { usePlans } from '../common/catalog'
 import { useHoldings } from '../common/holdings'
@@ -33,6 +33,7 @@ export function Done({ orderId }: { orderId: string }) {
   const h = useHoldings()
   const plans = usePlans()
   const balance = useBalance()
+  const timeZone = useSiteTimeZone()
   const ctx = readDone(query)
   const paid = order.data !== undefined && PAID_STATUSES.has(order.data.status)
   // 回我的套餐时选中这一单办的那一份（不在手上的就照常落到第一份）
@@ -103,7 +104,7 @@ export function Done({ orderId }: { orderId: string }) {
     )
   }
   const plan = plans.data?.find((p) => p.id === sub?.plan_id)
-  const lines = doneLines(ctx, o, sub, plan, h.held, h.naming, balance.data?.balance ?? null)
+  const lines = doneLines(ctx, o, sub, plan, h.held, h.naming, balance.data?.balance ?? null, timeZone)
   const next =
     lines.showNewLink && sub ? (
       <AddToApp sub={sub} url={h.urlOf(sub.id)} naming={h.naming} title="添加到 App 就能用了" />

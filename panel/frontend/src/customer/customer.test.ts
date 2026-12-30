@@ -19,7 +19,7 @@ import {
 } from './entry-links'
 import { LANDING_STORAGE_KEY, clearLanding, readLanding, recordLanding } from './landing'
 import { hasServerHome, homeOS, landingUrl, setHomeHidden, HOME_ATTR } from './home'
-import { HIDDEN_TITLE_PAGES, PAGES, SIDE_GROUPS, TAB_PAGES, resolvePage, sideOwner, tabLabel, tabOwner } from './pages'
+import { HIDDEN_TITLE_PAGES, PAGES, SIDE_GROUPS, TAB_PAGES, resolvePage, sideOwner, subPageHead, tabLabel, tabOwner } from './pages'
 import { displayName } from './queries'
 
 describe('pages', () => {
@@ -31,6 +31,26 @@ describe('pages', () => {
     expect(resolvePage('/nope/abc')).toEqual({ page: 'subs', rest: [], canonical: '/subs' })
     expect(resolvePage('/constructor').canonical).toBe('/subs')
     expect(resolvePage('/subs/abc/traffic')).toEqual({ page: 'subs', rest: ['abc', 'traffic'], canonical: '/subs/abc/traffic' })
+  })
+
+  it('子页按地址先给出页头：直接打开、刷新时第一帧就是子页标题并带返回，不先画「我的套餐」再插返回那一行', () => {
+    const head = (path: string) => {
+      const { page, rest } = resolvePage(path)
+      return subPageHead(page, rest)
+    }
+    expect(head('/subs/abc/traffic')).toEqual({ title: '流量不够', parent: '/subs' })
+    expect(head('/subs/abc/detail')?.title).toBe('节点和每天用量')
+    expect(head('/subs/abc/change')?.title).toBe('换个套餐')
+    expect(head('/subs/abc/rotated')).toEqual({ title: '完成', parent: '/subs?c=abc' })
+    expect(head('/subs/new')?.title).toBe('再买一份')
+    expect(head('/checkout')?.title).toBe('确认')
+    expect(head('/checkout/pay/o1')?.title).toBe('付款')
+    expect(head('/checkout/done/o1')?.title).toBe('完成')
+    // 不是子页的地址照旧用 PAGES 的标题、不给返回
+    expect(head('/subs')).toBeNull()
+    expect(head('/subs/abc')).toBeNull()
+    expect(head('/subs/abc/nope')).toBeNull()
+    expect(head('/wallet/redeem/done')).toBeNull()
   })
 
   it('resolves pages on engines without Object.hasOwn (Chromium < 93)', () => {

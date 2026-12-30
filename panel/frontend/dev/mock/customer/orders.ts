@@ -68,7 +68,10 @@ export const orders: MockModule = {
       sweepExpired(state)
       const order = state.orders.find((o) => o.id === ctx.params.id)
       if (!order) return ctx.fail(404, 'not_found', '订单不存在')
-      ctx.send(200, orderDetail(state, order))
+      const body = orderDetail(state, order)
+      // 换套餐单另带原套餐抵掉的与多出退回余额的钱（Go myOrderDetailBody，omitempty：legacy 场景当旧后端、不带）
+      const e = order.effect
+      ctx.send(200, e.type === 'upgrade' && scenario() !== 'legacy' ? { order: { ...body.order, proration_credit: e.credit, balance_refund: e.refund } } : body)
     },
 
     // 契约：非 UUID 回 400（与详情的 404 不一致，照后端）；已取消重复取消回 200 already_terminal

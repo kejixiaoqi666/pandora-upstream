@@ -96,8 +96,12 @@ interface Projection {
   short: boolean
 }
 
+/** 这一份现在用不了：已到期，或没到期而本期流量用完了 */
+export type UsageStop = 'expired' | 'used_up'
+
 /**
  * 订阅套餐的期限是下次重置（resetAt）；一次性套餐没有重置，有到期日（expiresAt）时按到期日算，永久的两个都是 null。
+ * 已到期或流量用完（stop）时不再预测「够不够用」，只说用了多少：节点已经停了，按速度往后推没有意义。
  */
 export function projectUsage(
   summary: TrafficSummary,
@@ -105,7 +109,10 @@ export function projectUsage(
   resetAt: string | null,
   now: Date = new Date(),
   expiresAt: string | null = null,
+  stop: UsageStop | null = null,
 ): Projection {
+  if (stop === 'expired') return { text: `已经到期，这一期共用了 ${formatBytes(summary.used)}。`, short: false }
+  if (stop === 'used_up') return { text: `本期流量用完了，共用了 ${formatBytes(summary.used)}。`, short: true }
   if (summary.total === null) return { text: '本期流量不限量。', short: false }
   if (avgDailyBytes <= 0) return { text: '本期还没有产生用量。', short: false }
   const left = summary.remaining ?? 0

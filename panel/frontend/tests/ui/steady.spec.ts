@@ -516,3 +516,56 @@ test('admin：节点页点「调整排序」，按钮和各行都不挪位（128
     await page.getByRole('button', { name: '取消', exact: true }).click()
   }
 })
+
+// 确认页去付款页是替换跳转（返回不该再回到会被这张单拦下的确认页）。外框曾把替换也算一步：
+// 新标签直接打开确认页下单，付款页点「‹ 返回」就 history.back() 跳出了应用（12-30）。
+test('customer：直接打开确认页下单，付款页点返回留在应用里', async ({ browser }) => {
+  const page = await openApp(browser, 'customer', { path: '/plans', width: 375 })
+  const link = page.getByRole('link', { name: /家庭版/ }).first()
+  await link.waitFor()
+  const target = await link.getAttribute('href')
+  const tab = await page.context().newPage()
+  await tab.goto(`/${target}`)
+  const submit = tab.locator('#btn-submit')
+  await submit.waitFor()
+  await submit.click()
+  await tab.waitForURL(/#\/checkout\/pay\//)
+  await tab.getByRole('button', { name: /返回/ }).first().click()
+  await expect(tab, '返回跳出了应用').toHaveURL(new RegExp(`^${baseURL('customer').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?#/orders`))
+  // 这张待付单会挡住同一个假后端上别的用例再买家庭版：取消掉
+  await tab.getByRole('region', { name: '待支付' }).locator('div', { hasText: /^家庭版/ }).getByRole('button', { name: '取消订单' }).first().click()
+  await tab.getByRole('dialog', { name: '取消这笔订单？' }).getByRole('button', { name: '取消订单' }).click()
+  await expect(tab.getByRole('region', { name: '待支付' }).getByText(/^家庭版/)).toHaveCount(0)
+})
+
+// 充值金额框里回车时手续费还在报价，会排队等报价回来再提交。排队曾只记「按过回车」：
+// 报价回来前改选 ¥500 或关掉弹层，报价一到就按 ¥500、或在弹层外悄悄建单（12-30 合入前审查）。
+test('customer：充值回车排队后改选金额或关弹层，报价回来不建单', async ({ browser }) => {
+  for (const after of ['改选', '关弹层'] as const) {
+    const page = await openApp(browser, 'customer', { path: '/wallet', width: 375 })
+    await page.getByRole('button', { name: '充值', exact: true }).first().click()
+    const dialog = page.getByRole('dialog', { name: '充值' })
+    await dialog.getByRole('radio', { name: '其他' }).click()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/v1/payment-methods*', async (route) => {
+      await held
+      await route.continue()
+    })
+    const placed: string[] = []
+    await page.route('**/v1/me/topups', (route) => {
+      placed.push(route.request().postData() ?? '')
+      return route.abort()
+    })
+    const amount = dialog.getByRole('textbox', { name: /其他金额/ })
+    await amount.fill('37')
+    await page.waitForTimeout(400)
+    await amount.press('Enter')
+    if (after === '改选') await dialog.getByRole('radio', { name: '¥500' }).click()
+    else await page.keyboard.press('Escape')
+    release()
+    await page.waitForTimeout(1500)
+    expect(placed, `${after}后不该建单`).toEqual([])
+    await page.context().close()
+  }
+})

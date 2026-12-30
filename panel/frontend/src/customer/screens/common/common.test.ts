@@ -10,7 +10,7 @@ import { archivedPaidText, isOnChainMethod, isPaymentLapsed, lapsedCancelLabel }
 import { purchaseRefusal, refusalOf } from './quote'
 import { ApiError } from '../../../core/api-error'
 import { orderQuerySchema, queryFailure, queryOutcome } from './order-query'
-import { archivedRefundText, expiryNote, intervalLabel, isPayable, isPlanArchivedRefund, orderRowSchema, orderTitle } from './orders'
+import { archivedRefundText, expiryNote, intervalLabel, isPayable, isPlanArchivedRefund, orderDetailSchema, orderReceipt, orderRowSchema, orderTitle } from './orders'
 import { pickPrimary } from '../../queries'
 import { subscriptionSchema, usageReportSchema, type Subscription } from './subscriptions'
 import { row as quoteRowFixture, sub as subFixture } from './testing'
@@ -103,6 +103,9 @@ describe('traffic', () => {
     expect(projectUsage(tight, 5 * GIB, reset, NOW)).toEqual({ text: '按目前的速度，约 2 天后用完，比重置早。', short: true })
     expect(projectUsage({ ...s, total: null, remaining: null }, GIB, reset, NOW).short).toBe(false)
     expect(projectUsage(s, 0, reset, NOW).text).toBe('本期还没有产生用量。')
+    // 已到期（节点停了）、流量用完：不再说「够用」，只说用了多少
+    expect(projectUsage(s, 11 * GIB, reset, NOW, null, 'expired')).toEqual({ text: '已经到期，这一期共用了 312 GB。', short: false })
+    expect(projectUsage(s, 11 * GIB, reset, NOW, null, 'used_up')).toEqual({ text: '本期流量用完了，共用了 312 GB。', short: true })
   })
 
   it('用量柱：今天高亮、周期末前补「未到」、按时区取周期末日期', () => {
@@ -138,10 +141,13 @@ describe('catalog', () => {
 })
 
 describe('orders', () => {
-  it('周期文案', () => {
-    expect(intervalLabel('month', 1)).toBe('月付')
-    expect(intervalLabel('month', 3)).toBe('季付')
-    expect(intervalLabel('year', 1)).toBe('年付')
+  it('买多久：与确认页档位同一套说法（1 个月 / 3 个月 / 半年 / 1 年），不写月付、季付', () => {
+    expect(intervalLabel('month', 1)).toBe('1 个月')
+    expect(intervalLabel('month', 3)).toBe('3 个月')
+    expect(intervalLabel('quarter', 1)).toBe('3 个月')
+    expect(intervalLabel('month', 6)).toBe('半年')
+    expect(intervalLabel('month', 12)).toBe('1 年')
+    expect(intervalLabel('year', 1)).toBe('1 年')
     expect(intervalLabel('month', 2)).toBe('2 个月')
     expect(intervalLabel(undefined)).toBe('')
   })
@@ -149,10 +155,32 @@ describe('orders', () => {
   it('标题按 kind 映射，周期缺席（omitempty）时只写套餐名', () => {
     expect(orderTitle({ kind: 'topup', item_name: '' })).toBe('余额充值')
     expect(orderTitle({ kind: 'stack', plan_name: '流量版', item_name: '流量版' })).toBe('叠加 · 流量版')
-    expect(orderTitle({ kind: 'new', plan_name: '专业版', item_name: '专业版', interval: 'month', interval_count: 1 })).toBe('专业版 · 月付')
+    expect(orderTitle({ kind: 'new', plan_name: '专业版', item_name: '专业版', interval: 'month', interval_count: 3 })).toBe('专业版 · 3 个月')
     expect(orderTitle({ kind: 'new', plan_name: '专业版', item_name: '专业版' })).toBe('专业版')
-    expect(orderTitle({ kind: 'renewal', plan_name: '专业版', item_name: '专业版', interval: 'year', interval_count: 1 })).toBe('专业版 · 年付续费')
-    expect(orderTitle({ kind: 'upgrade', plan_name: '家庭版', item_name: '家庭版' })).toBe('家庭版 · 变更套餐')
+    expect(orderTitle({ kind: 'renewal', plan_name: '专业版', item_name: '专业版', interval: 'year', interval_count: 1 })).toBe('专业版 · 续费 1 年')
+    // 叫法照 docs/glossary.md：「换套餐」；重置单的商品名是 Go 快照「流量重置 · <套餐名>」，用户端说「重置本期流量」
+    expect(orderTitle({ kind: 'upgrade', plan_name: '家庭版', item_name: '家庭版' })).toBe('家庭版 · 换套餐')
+    expect(orderTitle({ kind: 'traffic_reset', plan_name: '流量重置 · 标准版', item_name: '流量重置 · 标准版' })).toBe('标准版 · 重置本期流量')
+    expect(orderTitle({ kind: 'traffic_reset', item_name: '重置本期流量' })).toBe('重置本期流量')
+  })
+
+  it('换便宜套餐的收据：列出原套餐没用完的部分与多出的退回余额（订单里找得到退回的钱）；旧后端不带这两项时只写订单金额', () => {
+    const detail = orderDetailSchema.parse({
+      order: {
+        id: 'o', order_no: 'PD-1', kind: 'upgrade', status: 'fulfilled', total_amount: 0, discount_amount: 0, balance_applied: 0, payable_amount: 0, paid_amount: 0,
+        plan_name: '基础版', item_name: '基础版', cancellable: false, has_payment_intent: false, created_at: '2026-09-24T12:00:00Z', interval: 'month', interval_count: 1,
+        items: [{ name: '基础版', quantity: 1, unit_amount: 1500, line_amount: 1500, plan_id: 'p', price_id: 'pr' }],
+        payments: [], subscription_id: 's', surcharge_kept: 0, proration_credit: 2400, balance_refund: 900,
+      },
+    }).order
+    const lines = (o: typeof detail) => orderReceipt(o).lines.map((l) => `${l.k} ${l.minus ? '−' : l.plus ? '+' : ''}${l.v}`)
+    expect(lines(detail)).toEqual(['原价 ¥15.00', '原套餐没用完的部分 −¥24.00', '多出的退回余额 +¥9.00', '实付 ¥0.00'])
+    // 已取消的单没有履约，钱没退：不写退回余额
+    expect(lines({ ...detail, status: 'cancelled' })).toEqual(['原价 ¥15.00', '原套餐没用完的部分 −¥24.00'])
+    const old = { ...detail }
+    delete old.proration_credit
+    delete old.balance_refund
+    expect(lines(old)).toEqual(['订单金额 ¥0.00', '实付 ¥0.00'])
   })
 
   it('待支付期限按 expires_at 倒数', () => {
@@ -683,6 +711,11 @@ describe('独立节点（00183 单独计流量）', () => {
     const used = grant({ state: 'paused', traffic: { limit_bytes: 100 * GIB, used_bytes: 100 * GIB, reset_at: '2026-03-03T10:00:00Z' } })
     expect(grantTrafficView(used, 'UTC')).toMatchObject({ left: 0, low: true, exhausted: true })
     expect(grantStatus(used, 'UTC')).toEqual({ label: '已暂停', tone: 'warn', note: '这一期的流量用完了，2026-03-03 清零后接着用，订阅不受影响' })
+    // 买一个月：清零日就是到期日，那天已经到期，不能说「清零后接着用」，要说续费
+    const last = grant({ state: 'paused', expires_at: '2026-03-03T10:00:00Z', traffic: { limit_bytes: 100 * GIB, used_bytes: 100 * GIB, reset_at: '2026-03-03T10:00:00Z' } })
+    expect(grantStatus(last, 'UTC').note).toBe('这一期的流量用完了，2026-03-03 到期；续费后从那天起接着用，订阅不受影响')
+    // 后台加的长期有效（远未来哨兵）照旧按清零日说
+    expect(grantStatus({ ...last, expires_at: '2099-01-01T00:00:00Z' }, 'UTC').note).toBe('这一期的流量用完了，2026-03-03 清零后接着用，订阅不受影响')
     // 用超了（扣量整笔记授权，可能越过上限）也不画负数
     const over = grant({ traffic: { limit_bytes: 100 * GIB, used_bytes: 103 * GIB, reset_at: '2026-03-03T10:00:00Z' } })
     expect(grantTrafficView(over, 'UTC')).toMatchObject({ left: 0, remaining: '0' })

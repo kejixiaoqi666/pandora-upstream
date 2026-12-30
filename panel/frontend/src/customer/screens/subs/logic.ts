@@ -10,6 +10,9 @@ export function rotateWaitText(error: unknown): string | null {
   return m ? `刚换过，${m[1]} 分钟后才能再换` : '刚换过，稍后才能再换'
 }
 
+/** 起名的叫法（卡上的按钮、「这一份」那一行、弹层标题同一个，用户端不叫「备注」）：没起过「起名字」，起过「改名字」 */
+export const nameAction = (sub: Pick<Subscription, 'label'>) => (sub.label ? '改名字' : '起名字')
+
 /** 改名失败落到输入框下：422 的 fields.label 优先；其余按写失败口径（5xx 带排障编号） */
 export function renameError(error: unknown): string {
   if (isApiError(error) && error.fields?.label && error.status === 422) return error.fields.label

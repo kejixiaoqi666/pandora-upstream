@@ -25,6 +25,9 @@ async function landingBody() {
   return source ? { source } : {}
 }
 
+/** 一步注册被 403 拒（多半是邮箱已有账号，也可能是邀请码刚好用完）：注册过没注册过都看这一句，不透露是哪种 */
+const ONE_STEP_FORBIDDEN = '没能注册。用这个邮箱注册过的话请直接登录，忘了密码点「忘记密码」；没注册过的请稍后再试。'
+
 interface Errors {
   email?: string
   invite?: string
@@ -77,12 +80,24 @@ export default function RegisterForm({
   /** 改哪一项就清哪一项的错误，别的照旧 */
   const clear = (key: keyof Errors) => setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e))
 
+  /** 第 1 步（register/start）的错误。Go 的 403 都是 forbidden、不带 fields：start 这一步只有「注册已关闭」「需要邀请码」
+   *  「邀请码无效」三种，填了邀请码时就是码不对（关了注册时注册页签整个不画）；complete 回的 403 不走这里 */
   const startError = (err: unknown, hadInvite: boolean): Errors => {
     if (!isApiError(err)) return { form: '发送失败，请稍后重试' }
-    // 不要邮箱验证时一步做完，complete 的密码规则错误也走这里
-    const { captcha: cap, password: pw, email: mail } = err.fields
-    if (cap || pw || mail) return { captcha: cap, password: pw, email: mail }
-    if (err.status === 403 && hadInvite) return { invite: mode === 'open' ? '邀请码无效，清空后也可以直接注册' : err.message }
+    const { captcha: cap, email: mail } = err.fields
+    if (cap || mail) return { captcha: cap, email: mail }
+    if (isApiError(err, 'forbidden') && hadInvite && !err.intercepted) {
+      return { invite: mode === 'open' ? `${err.message}，清空后也可以直接注册` : err.message }
+    }
+    return { form: err.message }
+  }
+
+  /** 不要邮箱验证时一步做完的 complete 错误。这里的 403 几乎都是这个邮箱已经有账号（Go 故意回「注册已过期」，不说邮箱注册过没有），
+   *  这张表单没发过验证码，不照搬「重新获取验证码」，换成对两种人都成立的一句 */
+  const oneStepError = (err: unknown): Errors => {
+    if (!isApiError(err)) return { form: '注册失败，请稍后重试' }
+    if (err.fields.password) return { password: err.fields.password }
+    if (isApiError(err, 'forbidden') && !err.intercepted) return { form: ONE_STEP_FORBIDDEN }
     return { form: err.message }
   }
 
@@ -146,12 +161,21 @@ export default function RegisterForm({
         const body: { email: string; invite_code?: string; captcha_token?: string } = { email: address }
         if (inviteText) body.invite_code = inviteText.toUpperCase()
         if (captchaToken) body.captcha_token = captchaToken
-        const out = await api.post('v1/auth/register/start', registerStartSchema, { auth: false, body })
-        if (emailVerification || out.verification_required) setStarted(out)
-        else await finish(out.registration_token, '')
-      } catch (err) {
-        cap.reset()
-        setErrors(startError(err, Boolean(inviteText)))
+        // 第 1 步与一步注册的 complete 分开接错误：同是 403，前者才可能是邀请码不对
+        let out: z.output<typeof registerStartSchema>
+        try {
+          out = await api.post('v1/auth/register/start', registerStartSchema, { auth: false, body })
+        } catch (err) {
+          cap.reset()
+          return setErrors(startError(err, Boolean(inviteText)))
+        }
+        if (emailVerification || out.verification_required) return setStarted(out)
+        try {
+          await finish(out.registration_token, '')
+        } catch (err) {
+          cap.reset()
+          setErrors(oneStepError(err))
+        }
       } finally {
         setBusy(false)
       }

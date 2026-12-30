@@ -6,6 +6,7 @@ import { LoadError } from '../common/Blocks'
 import { devicesText, headlinePrice, usePlans, type Plan } from '../common/catalog'
 import { flowCss } from '../common/Flow'
 import { useHoldings } from '../common/holdings'
+import { useSiteTimeZone } from '../../queries'
 import { OfferAction, OfferGrid, SampleOffers } from '../common/OfferCard'
 import { PlanCard } from '../common/PlanCard'
 import { addPeriod, day, endAfter } from '../common/purchase'
@@ -16,6 +17,7 @@ import { useSheets } from './sheets'
 
 /** 「买这个」的卡：同款已有时标「你已有一份」，推荐的标「多数人选这个」，按钮下写「新链接 · 今天起到 …」 */
 function NewPlanCard({ plan, held }: { plan: Plan; held: readonly Subscription[] }) {
+  const timeZone = useSiteTimeZone()
   const holders = held.filter((s) => s.plan_id === plan.id)
   const price = headlinePrice(plan)
   const badge = holders.length
@@ -29,17 +31,18 @@ function NewPlanCard({ plan, held }: { plan: Plan; held: readonly Subscription[]
         ? '新链接 · 永久有效'
         : (() => {
             const end = endAfter(new Date(), price)
-            return end ? `新链接 · 今天起到 ${day(end)}` : '新链接 · 永久有效'
+            return end ? `新链接 · 今天起到 ${day(end, undefined, timeZone)}` : '新链接 · 永久有效'
           })()
       : price
-        ? `新链接 · 今天起到 ${day(addPeriod(new Date(), price.billing_interval, price.interval_count))}`
+        ? `新链接 · 今天起到 ${day(addPeriod(new Date(), price.billing_interval, price.interval_count), undefined, timeZone)}`
         : undefined
   return (
     <PlanCard
       plan={plan}
       badge={badge}
       action={
-        <OfferAction href={href('/checkout', { new: plan.id })} primary={plan.recommended} id={`btn-new-${plan.id}`}>
+        // 按钮上只写动作，套餐名进读屏名字（与选购页 planCardView 同一写法）
+        <OfferAction href={href('/checkout', { new: plan.id })} primary={plan.recommended} id={`btn-new-${plan.id}`} aria-label={`购买${plan.name}`}>
           购买
         </OfferAction>
       }

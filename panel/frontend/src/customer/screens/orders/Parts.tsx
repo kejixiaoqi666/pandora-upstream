@@ -83,17 +83,27 @@ export function MoreButton({ children, busy = false, onClick }: { children: Reac
   )
 }
 
-/** 列表的加载占位：一个月、几行，位置和加载完的一样 */
-export function ListSkeleton({ rows, label, tag, iconClass }: { rows: number; label: string; tag?: ReactNode; iconClass?: string }) {
+/** 列表的加载占位：一个月、几行，位置和加载完的一样；head 是列表上方一起占位的东西（订单页的筛选条） */
+export function ListSkeleton({ rows, label, tag, iconClass, head }: { rows: number; label: string; tag?: ReactNode; iconClass?: string; head?: ReactNode }) {
+  const list = (
+    <Month label="2026 年 1 月">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={ROW}>
+          <RowContent icon="in" iconClass={iconClass} title="套餐名称 · 月付" sub="01-01 00:00" amount="¥00.00" tag={tag} />
+        </div>
+      ))}
+    </Month>
+  )
   return (
     <SkeletonOf label={label}>
-      <Month label="2026 年 1 月">
-        {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className={ROW}>
-            <RowContent icon="in" iconClass={iconClass} title="套餐名称 · 月付" sub="01-01 00:00" amount="¥00.00" tag={tag} />
-          </div>
-        ))}
-      </Month>
+      {head ? (
+        <div className="space-y-6">
+          {head}
+          {list}
+        </div>
+      ) : (
+        list
+      )}
     </SkeletonOf>
   )
 }

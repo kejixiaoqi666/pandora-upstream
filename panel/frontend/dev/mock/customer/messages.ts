@@ -15,6 +15,12 @@ interface NotificationFixture {
   read_at: string | null
 }
 
+/** 「链接添加到 Clash Verge 失败」那张工单的固定 id（tickets.ts 种子用它）：那条未读的「工单有新回复」指向它 */
+export const CLASH_TICKET_ID = '0190a000-0000-7000-8000-0000000c1a50'
+
+/** 同 Go notify 的 ticketTarget：「工单有新回复」站内信点开去那张工单 */
+const ticketTarget = (ticketId: string) => `/tickets/${ticketId}`
+
 // 挂在 CustomerState 上（WeakMap），切场景重建时跟着重建
 const states = new WeakMap<CustomerState, NotificationFixture[]>()
 
@@ -31,9 +37,9 @@ function inbox(userId: string): NotificationFixture[] {
 function build(): NotificationFixture[] {
   if (scenario() === 'empty') return []
   const ago = (min: number) => new Date(mockNow() - min * 60_000).toISOString()
-  const n = (code: string, subject: string, body: string, minutes: number, read: boolean): NotificationFixture => ({ id: randomUUID(), code, subject, body, target: null, sent_at: ago(minutes), read_at: read ? ago(minutes - 1) : null })
+  const n = (code: string, subject: string, body: string, minutes: number, read: boolean, target: string | null = null): NotificationFixture => ({ id: randomUUID(), code, subject, body, target, sent_at: ago(minutes), read_at: read ? ago(minutes - 1) : null })
   const base = [
-    n('ticket.replied', '工单有新回复', '你的工单「链接添加到 Clash Verge 失败」客服已回复，点击查看。', 6, false),
+    n('ticket.replied', '工单有新回复', '你的工单「链接添加到 Clash Verge 失败」客服已回复，点击查看。', 6, false, ticketTarget(CLASH_TICKET_ID)),
     n('order.paid', '订单支付成功', '订单 PD-23392 已支付 ¥25.00，套餐已续上。', 42, false),
     n('quota.warning', '本期流量已用 80%', '专业版本期已用 320 GB / 400 GB，距离重置还有 3 天。', 60 * 26, true),
     n('security.new_login', '新设备登录提醒', '你的账号于昨天 22:14 在一台新的 macOS 设备上登录。如果不是你本人，请立即修改密码。', 60 * 30, true),
@@ -55,6 +61,12 @@ function build(): NotificationFixture[] {
     else more.push(n('admin.broadcast', '双十二活动预告', '12 月 12 日年付套餐 8 折。', minutes, true))
   }
   return [...base, ...more].sort((a, b) => b.sent_at.localeCompare(a.sent_at))
+}
+
+/** 同 Go notify 的 MarkTicketRepliesRead：本人看过工单后，指向它的「工单有新回复」全部标已读（tickets.ts 的详情调） */
+export function markTicketRepliesRead(userId: string, ticketId: string) {
+  const now = mockDate().toISOString()
+  for (const x of inbox(userId)) if (x.code === 'ticket.replied' && x.target === ticketTarget(ticketId)) x.read_at ??= now
 }
 
 // 假后端的没续原因：令牌 → 先点的原因；落地页「回到续费页」指向这一份

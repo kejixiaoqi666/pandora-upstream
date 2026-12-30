@@ -11,9 +11,10 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { formatMoney } from '../core/format'
-import { href, navigate, parseHash, useHashLocation } from '../core/router'
+import { href, navigate, parseHash, takeReplaced, useHashLocation } from '../core/router'
 import { setTheme, useTheme } from '../core/theme'
 import { ScreenFrame } from '../shell/ScreenFrame'
+import { Skeleton } from '../ui'
 import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
 import { reportDevice } from './device-probe'
@@ -29,6 +30,7 @@ import {
   pagePath,
   resolvePage,
   sideOwner,
+  subPageHead,
   tabLabel,
   tabOwner,
   type PageKey,
@@ -93,12 +95,14 @@ function AccountMenu({
   email,
   plan,
   balance,
+  balancePending,
   path,
 }: {
   name: string
   email: string
   plan: string | null
   balance: string | null
+  balancePending: boolean
   path: string
 }) {
   const runtime = useRuntime()
@@ -224,12 +228,19 @@ function AccountMenu({
       >
         <Avatar name={name || email} size="sm" />
         <span className={css.who}>
-          <b>{name}</b>
-          {balance && (
-            <span>
-              余额 <Num>{balance}</Num>
-            </span>
-          )}
+          {/* 名字与余额两行一直占着：数据没到时先画占位，到了按钮不变高、不往上挪 */}
+          <b>{name || '\u00a0'}</b>
+          <span>
+            {balance ? (
+              <>
+                余额 <Num>{balance}</Num>
+              </>
+            ) : balancePending ? (
+              <Skeleton width={72} height={10} className={css.balanceWait} />
+            ) : (
+              '\u00a0'
+            )}
+          </span>
         </span>
         <Icon name="updown" size={16} className={css.meChev} />
       </button>
@@ -269,8 +280,15 @@ function Frame() {
     reportDevice(api)
   }, [api])
 
+  // 「‹ 返回」要知道上一条历史还在不在应用里：每条记录的 state 上记它离进应用那一条有几步。
+  // 后退、前进、刷新读回原值；新开一条记录加一；替换跳转（付款页、完成页）沿用被替换那条的值
   useEffect(() => {
-    steps.current += 1
+    const state = window.history.state as { pandoraSteps?: unknown } | null
+    const known = typeof state?.pandoraSteps === 'number' ? state.pandoraSteps : null
+    const replaced = takeReplaced()
+    const next = known ?? (steps.current < 0 ? 0 : replaced ? steps.current : steps.current + 1)
+    steps.current = next
+    if (known === null) window.history.replaceState({ ...state, pandoraSteps: next }, '')
   }, [location.path, location.query])
 
   // 外框是懒加载的：挂上前地址可能已经又变了，这次渲染的地址已过时就不改写，交给下一次渲染（同后台外框）
@@ -297,6 +315,8 @@ function Frame() {
   const meTabAlert = unread > 0 || (pending != null && pending > 0)
   // 角落提醒：订单页本身列着待支付，确认页正在付，这两处不叠一份
   const showNotices = page !== 'orders' && page !== 'checkout'
+  // 页面设的页头优先；还没设（直接打开子页、分包没到）时按地址先画子页的页头，首帧标题与「‹ 返回」就对
+  const shownHead = head ?? subPageHead(page, rest)
 
   // 侧栏选中块：量出当前项相对 nav 的位置，只写 transform；首次放置不带过渡，之后换页从上一项滑过来。
   // 没有当前项（确认页）时藏起来。手机上侧栏整块隐藏，量出来是 0，不影响底部标签栏。
@@ -359,16 +379,16 @@ function Frame() {
             </div>
           ))}
         </nav>
-        <div className={css.sideFoot}>
-          {desktop && showNotices && <Notices placement="side" />}
-          <AccountMenu
-            name={name}
-            email={me.data?.email ?? ''}
-            plan={plan}
-            balance={balanceLabel}
-            path={location.path}
-          />
-        </div>
+        {/* 提醒卡不和账号卡同在一格：这格吃掉剩余空间，提醒到了只在账号卡上面多出一块，账号卡不挪 */}
+        <div className={css.sideNotes}>{desktop && showNotices && <Notices placement="side" />}</div>
+        <AccountMenu
+          name={name}
+          email={me.data?.email ?? ''}
+          plan={plan}
+          balance={balanceLabel}
+          balancePending={balance.isPending}
+          path={location.path}
+        />
       </aside>
 
       <main className={css.main}>
@@ -378,13 +398,13 @@ function Frame() {
               <SiteBrand size={22} />
             </a>
           </div>
-          {head?.parent && (
+          {shownHead?.parent && (
             <button type="button" className={css.back} onClick={back}>
               ‹ 返回
             </button>
           )}
           <div className={cx(css.hRow, HIDDEN_TITLE_PAGES.has(page) && css.hRowBare)}>
-            <h1 className={cx(css.title, HIDDEN_TITLE_PAGES.has(page) && css.srOnly)}>{head?.title ?? PAGES[page]}</h1>
+            <h1 className={cx(css.title, HIDDEN_TITLE_PAGES.has(page) && css.srOnly)}>{shownHead?.title ?? PAGES[page]}</h1>
           </div>
           <ScreenFrame resetKey={canonical}>
             <PageHeadProvider set={setHead}>

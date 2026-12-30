@@ -62,8 +62,10 @@ export const giftCardSchema = z.object({
       )
       .optional(),
   }),
-  conditions: z.record(z.string(), z.unknown()),
-  limits: z.record(z.string(), z.unknown()),
+  /** 领取条件（Go conditionsDTO，两项都 omitempty、后台只许二选一）：兑换时才校验，预览里先说 */
+  conditions: z.object({ new_user_only: z.boolean().optional(), paid_user_only: z.boolean().optional() }),
+  /** 每人限兑次数（Go limitsDTO，omitempty：0 = 不限） */
+  limits: z.object({ max_use_per_user: z.number().int().optional() }),
   created_at: z.string(),
   plan_name: z.string().optional(),
   plan_kind: z.enum(['subscription', 'one_time']).optional(),

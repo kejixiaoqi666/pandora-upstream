@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { formatMoney } from '../../../core/format'
-import { legacyOrderSchema, legacyPeriodLabel } from '../../../core/legacy-orders'
+import { legacyOrderSchema } from '../../../core/legacy-orders'
 import { useApi } from '../../../shell/runtime'
 import type { IconName } from '../../kit'
 
@@ -38,18 +38,29 @@ export const LEGACY_BADGE: Readonly<Record<LegacyOrder['status'], { label: strin
   cancelled: { label: '已取消', tone: 'neutral' },
 }
 
-/** 标题同新订单的口径（common/orders.ts 的 orderTitle）：「年卡 · 年付」「年卡 · 年付续费」「年卡 · 变更套餐」「年卡 · 流量重置」 */
+/** 旧站周期 → 买多久（与新订单、确认页同一套说法：1 个月 / 3 个月 / 半年 / 1 年）；后台仍按 core/legacy-orders 写「月付、季付」 */
+const LEGACY_PERIODS: Readonly<Record<string, string>> = {
+  monthly: '1 个月',
+  quarterly: '3 个月',
+  half_yearly: '半年',
+  yearly: '1 年',
+  two_yearly: '2 年',
+  three_yearly: '3 年',
+  onetime: '一次性',
+}
+
+/** 标题同新订单的口径（common/orders.ts 的 orderTitle）：「年卡 · 1 年」「年卡 · 续费 1 年」「年卡 · 换套餐」「年卡 · 重置本期流量」 */
 export function legacyTitle(o: Pick<LegacyOrder, 'kind' | 'plan_name' | 'period'>): string {
   const plan = o.plan_name ?? '旧站套餐'
-  const period = legacyPeriodLabel(o.period)
-  const named = period !== '—' && period !== '' ? period : ''
+  // 认不出的周期原样写（同后台 legacyPeriodLabel），流量重置单没有周期
+  const named = o.period === 'reset_traffic' ? '' : (LEGACY_PERIODS[o.period] ?? o.period)
   switch (o.kind) {
     case 'renewal':
-      return `${plan} · ${named ? `${named}续费` : '续费'}`
+      return `${plan} · ${named ? `续费 ${named}` : '续费'}`
     case 'upgrade':
-      return `${plan} · 变更套餐`
+      return `${plan} · 换套餐`
     case 'reset_traffic':
-      return `${plan} · 流量重置`
+      return `${plan} · 重置本期流量`
     default:
       return named ? `${plan} · ${named}` : plan
   }

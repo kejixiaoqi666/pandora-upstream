@@ -8,11 +8,12 @@ const base: LegacyOrder = {
 }
 
 describe('迁移前的订单', () => {
-  it('标题与新订单同口径：续费带周期、流量重置不写周期、没有套餐名写「旧站套餐」', () => {
-    expect(legacyTitle(base)).toBe('年卡 · 年付')
-    expect(legacyTitle({ ...base, kind: 'renewal', period: 'half_yearly' })).toBe('年卡 · 半年付续费')
-    expect(legacyTitle({ ...base, kind: 'reset_traffic', period: 'reset_traffic' })).toBe('年卡 · 流量重置')
-    expect(legacyTitle({ ...base, kind: 'upgrade', plan_name: null })).toBe('旧站套餐 · 变更套餐')
+  it('标题与新订单同口径：买多久照确认页说、续费带时长、重置不写时长、没有套餐名写「旧站套餐」', () => {
+    expect(legacyTitle(base)).toBe('年卡 · 1 年')
+    expect(legacyTitle({ ...base, period: 'quarterly' })).toBe('年卡 · 3 个月')
+    expect(legacyTitle({ ...base, kind: 'renewal', period: 'half_yearly' })).toBe('年卡 · 续费 半年')
+    expect(legacyTitle({ ...base, kind: 'reset_traffic', period: 'reset_traffic' })).toBe('年卡 · 重置本期流量')
+    expect(legacyTitle({ ...base, kind: 'upgrade', plan_name: null })).toBe('旧站套餐 · 换套餐')
     expect(legacyTitle({ ...base, period: 'weird' })).toBe('年卡 · weird')
   })
 

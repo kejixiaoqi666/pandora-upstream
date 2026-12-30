@@ -114,7 +114,7 @@
   justify-content: center;
 }
 
-.sideFoot {
+.sideNotes {
   margin-top: auto;
 }
 
@@ -167,6 +167,12 @@
 .who > span {
   font-size: var(--fs-body-sm);
   color: var(--text-2);
+}
+
+/* 余额没到时的占位落在文字行里：行高照旧，余额到了按钮不变高 */
+.balanceWait {
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .who > span > span {
@@ -350,6 +356,7 @@ button.amItem:hover,
 
 .back {
   all: unset;
+  position: relative;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -358,6 +365,13 @@ button.amItem:hover,
   font-size: var(--fs-body-sm);
   color: var(--link);
   font-weight: var(--fw-semibold);
+}
+
+/* 点击区扩到 40 高、左右各多 8px（字只有 22 高）：只扩伪元素，版面和字的位置不变 */
+.back::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 20px) -8px;
 }
 
 .back:focus-visible {
@@ -445,6 +459,11 @@ button.amItem:hover,
   .app:has([data-immersive]) .tabbar,
   .app:has([data-immersive]) [data-notices] {
     display: none;
+  }
+
+  /* 有角落提醒（bottom 84、最高 44）时提示条（ui/Toast）抬到它上面再留 8px */
+  :root:has(.app [data-notices='float']):not(:has(.app [data-immersive])) {
+    --toast-bottom: 136px; /* 几何：84 + 44 + 8 */
   }
 
   /* 角落提醒浮在标签栏上方：页面底部多留出它的高度，最后一屏不被挡 */

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { href } from '../../../core/router'
 import { useDebounced } from '../../../core/useDebounced'
-import { Input, Reveal, Switch, useToast } from '../../../ui'
+import { Input, Reveal, Skeleton, Switch, useToast } from '../../../ui'
 import { Btn } from '../../kit'
 import { methodKey, type PaymentMethod } from '../common/catalog'
 import { More } from '../common/Flow'
@@ -70,14 +70,21 @@ function Row({ row }: { row: ConfirmCopy['rows'][number] }) {
   )
 }
 
-/** 要付多少：在线要付钱时金额是这一屏最大的字，数字变了自下淡入；不用在线付的是一句话 */
-function Due({ sum, total, updated }: { sum: PayCopy['sum']; total: number | undefined; updated: Updated }) {
+/**
+ * 要付多少：在线要付钱时金额是这一屏最大的字，数字变了自下淡入；不用在线付的是一句话。
+ * pricing：所选方式的手续费还没按新金额算出来，金额画成灰条，不先露出不含手续费的数
+ */
+function Due({ sum, total, pricing, updated }: { sum: PayCopy['sum']; total: number | undefined; pricing: boolean; updated: Updated }) {
   const amount = total !== undefined ? money(total) : sum.strong
   const big = Boolean(sum.strong) && !sum.after
   return (
-    <p id="pay-summary" className={cn('text-label', big && 'flex items-baseline justify-between gap-4')}>
+    <p id="pay-summary" aria-busy={pricing || undefined} className={cn('text-label', big && 'flex items-baseline justify-between gap-4')}>
       {sum.text}
-      {amount && (
+      {pricing && amount ? (
+        <b className={cn('inline-flex h-[1lh] items-center', big ? 'text-figure' : 'text-heading')}>
+          <Skeleton width="4.5em" height="0.8em" radius="6px" />
+        </b>
+      ) : amount && (
         <b key={amount} className={cn('inline-block animate-enter tabular-nums', big ? 'text-figure' : 'text-heading')}>
           {amount}
         </b>
@@ -107,8 +114,10 @@ export function Bill({
 }: BillProps) {
   const method = pickMethod(methods.data, methodChoice ?? '', amount)
   const total = pay.needsMethod ? method?.total : undefined
+  // 应付变了、各方式按新金额的手续费还没回来：要付和按钮都不写数（不含手续费的那个数是错的）
+  const pricing = pay.needsMethod && methods.isPending
   // 在等新的报价或付款方式：这时点了不算；多数一眨眼就回来，等久了才把按钮变灰，免得每换一次时长闪一下
-  const waiting = requoting || (pay.needsMethod && methods.isPending)
+  const waiting = requoting || pricing
   const slow = useDebounced(waiting, 300)
 
   return (
@@ -134,7 +143,7 @@ export function Bill({
             />
           </div>
         )}
-        <Due sum={pay.sum} total={total} updated={updated} />
+        <Due sum={pay.sum} total={total} pricing={pricing} updated={updated} />
         {pay.keptNote && (
           <p id="min-pay-note" className="text-muted-foreground">
             {pay.keptNote}
@@ -153,7 +162,7 @@ export function Bill({
             </p>
           )}
           <Btn tone="hot" full busy={busy} disabled={waiting ? slow : blocked !== null} onClick={() => waiting || onSubmit()} id="btn-submit" className="min-[960px]:order-first">
-            {(waiting ? null : blocked) ?? (total !== undefined ? `${copy.verb}，付 ${money(total)}` : pay.button)}
+            {(waiting ? null : blocked) ?? (total !== undefined ? `${copy.verb}，付 ${money(total)}` : pricing ? copy.verb : pay.button)}
           </Btn>
           {pay.tooSmall && (
             <a className={cn(LINK, 'block text-center')} href={href('/wallet')}>

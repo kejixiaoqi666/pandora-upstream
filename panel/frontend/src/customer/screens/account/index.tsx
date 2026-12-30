@@ -7,7 +7,7 @@ import { Avatar, Btn, Row, Rows, SectionTitle } from '../../kit'
 import { displayName, useCustomerMe } from '../../queries'
 import { NotificationsCard } from './Connections'
 import { DeviceList } from './DeviceList'
-import { useBeginTwoFactor, useTelegram, useTwoFactor } from './queries'
+import { useBeginTwoFactor, useSessions, useTelegram, useTwoFactor } from './queries'
 import { shortUserId, twoFactorState } from './logic'
 import { PasswordSheet } from './PasswordSheet'
 import { QuickLoginSheet, useQuickLogin } from './QuickLoginSheet'
@@ -38,7 +38,9 @@ export default function Account() {
   const quick = useQuickLogin()
   const twoFactor = useTwoFactor()
   const begin = useBeginTwoFactor()
-  const notifyReady = !useTelegram().isPending
+  // 设备有几台事先不知道：设备列表到了再画下面的分区，内容到了下面不挪
+  const devicesReady = !useSessions().isPending
+  const notifyReady = !useTelegram().isPending && devicesReady
 
   const [pwOpen, setPwOpen] = useState(false)
   const [qlOpen, setQlOpen] = useState(false)
@@ -85,8 +87,12 @@ export default function Account() {
         }}
       />
 
-      <SectionTitle>通知</SectionTitle>
-      <NotificationsCard />
+      {devicesReady && (
+        <>
+          <SectionTitle>通知</SectionTitle>
+          <NotificationsCard />
+        </>
+      )}
 
       {/* 上面通知那块会不会多一行「讨论群」要等 Telegram 状态：等它定了再出，按钮不在手指下面跑 */}
       {notifyReady && (

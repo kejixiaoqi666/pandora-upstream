@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { groupByMonth, ORDER_FILTERS, orderDetailSchema, orderReceipt, orderResult, statusBadge, type OrderDetail } from '../common/orders'
 import { giftCardSchema, redeemResultSchema, type GiftCard } from './queries'
-import { giftFace, giftKind, ledgerByMonth, ledgerLabel, ledgerView, normalizeGiftCode, parseTopupAmount, redemptionGain } from './logic'
+import { giftConditions, giftFace, giftKind, ledgerByMonth, ledgerLabel, ledgerView, normalizeGiftCode, parseTopupAmount, redemptionGain } from './logic'
 
 const GIB = 1024 ** 3
 
@@ -43,6 +43,15 @@ describe('余额流水', () => {
     expect(ledgerView({ kind: 'something_new', delta: 100, memo: 'raw memo', at }).title).toBe('余额入账')
   })
 
+  it('挂账转入有一句说明；时间与月份按站点时区', () => {
+    expect(ledgerView({ kind: 'late_payment_applied', delta: 500, memo: '迟到付款转入余额', at: '2026-09-16T09:03:00' }).sub).toBe('09-16 09:03 · 付款晚到、没能开通，钱转进余额')
+    // UTC 9-30 17:00 在上海是 10-01 01:00
+    const at = '2026-09-30T17:00:00Z'
+    expect(ledgerView({ kind: 'balance_topup', delta: 100, memo: '', at }, 'Asia/Shanghai').sub).toBe('10-01 01:00')
+    expect(ledgerByMonth([{ at }], 'Asia/Shanghai')[0]!.label).toBe('2026 年 10 月')
+    expect(ledgerByMonth([{ at }], 'America/Los_Angeles')[0]!.label).toBe('2026 年 9 月')
+  })
+
   it('按月分组，保持顺序，不算合计', () => {
     const groups = ledgerByMonth([{ at: '2026-10-12T10:00:00' }, { at: '2026-10-01T10:00:00' }, { at: '2026-09-24T10:00:00' }])
     expect(groups.map((g) => [g.label, g.rows.length])).toEqual([
@@ -53,6 +62,12 @@ describe('余额流水', () => {
 })
 
 describe('礼品卡', () => {
+  it('使用条件照 Go conditions / limits 写出来，没有就不写', () => {
+    expect(giftConditions(card({}))).toEqual([])
+    expect(giftConditions(card({ conditions: { new_user_only: true }, limits: { max_use_per_user: 2 } }))).toEqual(['仅限新用户：还没付费下过单的账号才能兑', '这种卡每人限兑 2 次'])
+    expect(giftConditions(card({ conditions: { paid_user_only: true } }))).toEqual(['仅限付费用户：付费下过单的账号才能兑'])
+  })
+
   it('卡面：余额 / 流量 / 延期组合、套餐、盲盒', () => {
     expect(giftFace(card({ rewards: { balance: 10000 } }))).toBe('¥100.00 余额')
     expect(giftFace(card({ rewards: { traffic_bytes: 200 * GIB, expire_days: 7 } }))).toBe('流量 +200 GB + 延长 7 天')

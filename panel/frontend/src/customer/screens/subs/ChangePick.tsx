@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { Empty } from '../../../ui'
 import { usePageHead } from '../../head'
+import { useSiteTimeZone } from '../../queries'
 import { Btn, Chip, Rows } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { devicesText, KIND_NAME, planTraffic, priceFor, usePlans, validityText, type Plan } from '../common/catalog'
@@ -88,12 +89,13 @@ export function ChangePick({ id }: { id: string }) {
 }
 
 function Option({ sub, row, plan, current }: { sub: Subscription; row: QuoteRow; plan: Plan; current: Plan | undefined }) {
+  const timeZone = useSiteTimeZone()
   const tag = sizeTag(plan, current)
   const once = plan.kind === 'one_time'
   const month = once ? undefined : priceFor(plan, '1m')
   const validity = once ? (row.validity_days ?? priceFor(plan, 'once')?.validity_days ?? null) : null
   // 永久的到期日是 100 年后的哨兵日期，不写出来
-  const until = (once && validity === null) || !row.period_end ? (once ? validityText(validity) : '') : `用到 ${day(row.period_end)}`
+  const until = (once && validity === null) || !row.period_end ? (once ? validityText(validity) : '') : `用到 ${day(row.period_end, undefined, timeZone)}`
   const price = month ? `${moneyShort(month.unit_amount)}${perPeriod(month.billing_interval, month.interval_count)}` : null
   return (
     <OptionRow

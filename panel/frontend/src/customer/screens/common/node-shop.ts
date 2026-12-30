@@ -153,11 +153,25 @@ export function grantTrafficView(g: Pick<MyNodeGrant, 'traffic' | 'state'>, time
   }
 }
 
+/**
+ * 最后一期的流量用完了：清零日不早于到期日（Go 按购买日加一个月算清零日，只买一个月时恒等于到期日），
+ * 不续就到期，不会「清零后接着用」，恢复的办法是续费
+ */
+export function usedUpLastPeriod(g: Pick<MyNodeGrant, 'traffic' | 'expires_at'>): boolean {
+  const t = g.traffic
+  if (!t || t.used_bytes < t.limit_bytes || forever(g.expires_at)) return false
+  return Date.parse(t.reset_at) >= Date.parse(g.expires_at!)
+}
+
 /** 状态标签与原因；「在用」只写字、不用状态色（最少样式版只有 warn / danger 两种状态色） */
 export function grantStatus(g: MyNodeGrant, timeZone?: string): { label: string; tone: 'warn' | 'neutral'; note: string | null } {
   if (g.state === 'ended') return { label: '已到期', tone: 'neutral', note: null }
   if (g.state === 'active') return { label: '在用', tone: 'neutral', note: null }
   if (g.traffic && g.traffic.used_bytes >= g.traffic.limit_bytes) {
+    // 续费不清已用、不挪清零日（Go renewTrafficFields）：续了之后到原到期日新一期开始，行尾的「续费」就是去处
+    if (usedUpLastPeriod(g)) {
+      return { label: '已暂停', tone: 'warn', note: `这一期的流量用完了，${formatDate(g.expires_at!, timeZone)} 到期；续费后从那天起接着用，订阅不受影响` }
+    }
     return { label: '已暂停', tone: 'warn', note: `这一期的流量用完了，${formatDate(g.traffic.reset_at, timeZone)} 清零后接着用，订阅不受影响` }
   }
   if (g.subscription_id === null) return { label: '已暂停', tone: 'warn', note: '还没放进你的订阅，放进去才能用' }

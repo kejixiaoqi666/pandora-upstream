@@ -1,3 +1,4 @@
+import { formatDate } from '../../../core/format'
 import type { IconName } from '../../kit'
 
 export type MessageTab = 'notifications' | 'unread' | 'announcements'
@@ -50,8 +51,14 @@ export function notificationIcon(code: string): IconName {
   return 'bell'
 }
 
-/** 样稿口径：一小时内「N 分钟前」、一天内「N 小时前」、一周内「N 天前」，再早写月-日（跨年带年份）；浏览器本地时区 */
-export function noticeTime(at: string, now: Date = new Date()): string {
+/** 某时刻在 timeZone（站点时区，没给按浏览器本地）里是哪一天：从纪元起的日序号，相减就是差几个日历日，不受夏令时影响 */
+function dayNumber(d: Date, timeZone?: string): number {
+  const [y, m, day] = formatDate(d, timeZone).split('-').map(Number)
+  return Date.UTC(y!, m! - 1, day!) / 86_400_000
+}
+
+/** 样稿口径：一小时内「N 分钟前」、一天内「N 小时前」、一周内「N 天前」，再早写月-日（跨年带年份）；日期按站点时区 timeZone */
+export function noticeTime(at: string, now: Date = new Date(), timeZone?: string): string {
   const d = new Date(at)
   if (Number.isNaN(d.getTime())) return ''
   const seconds = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 1000))
@@ -62,23 +69,20 @@ export function noticeTime(at: string, now: Date = new Date()): string {
   if (hours < 24) return `${hours} 小时前`
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days} 天前`
-  const p = (n: number) => String(n).padStart(2, '0')
-  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())}`
-  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
+  const date = formatDate(d, timeZone)
+  return date.slice(0, 4) === formatDate(now, timeZone).slice(0, 4) ? date.slice(5) : date
 }
 
 type DayLabel = '今天' | '昨天' | '近 7 天' | '更早'
 const DAY_LABELS: readonly DayLabel[] = ['今天', '昨天', '近 7 天', '更早']
 
-/** 「今天 / 昨天 / 近 7 天 / 更早」分组（按浏览器本地日期，近 7 天 = 2–6 天前）；sent_at 为 null 的放进「更早」；空组不出现，组内保持接口顺序 */
-export function groupByDay<T extends { sent_at: string | null }>(list: readonly T[], now: Date = new Date()): { label: DayLabel; items: T[] }[] {
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const today = midnight(now)
+/** 「今天 / 昨天 / 近 7 天 / 更早」分组（按站点时区 timeZone 的日历日，近 7 天 = 2–6 天前）；sent_at 为 null 的放进「更早」；空组不出现，组内保持接口顺序 */
+export function groupByDay<T extends { sent_at: string | null }>(list: readonly T[], now: Date = new Date(), timeZone?: string): { label: DayLabel; items: T[] }[] {
+  const today = dayNumber(now, timeZone)
   const buckets: T[][] = DAY_LABELS.map(() => [])
   for (const n of list) {
     const d = n.sent_at ? new Date(n.sent_at) : null
-    // 按日历日相差几天（用本地零点相减再四舍五入，夏令时差一小时也不错位）
-    const days = d && !Number.isNaN(d.getTime()) ? Math.round((today - midnight(d)) / 86_400_000) : Infinity
+    const days = d && !Number.isNaN(d.getTime()) ? today - dayNumber(d, timeZone) : Infinity
     buckets[days <= 0 ? 0 : days === 1 ? 1 : days < 7 ? 2 : 3]!.push(n)
   }
   return DAY_LABELS.flatMap((label, i) => (buckets[i]!.length ? [{ label, items: buckets[i]! }] : []))

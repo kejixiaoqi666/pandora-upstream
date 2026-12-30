@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { planTraffic, resetPriceText } from './catalog'
-import { day, endAfter, gb, heldSubs, isLow, linkTail, makeNaming, nameIdeas, defaultCopyName, periodLabel, profileName, resetsLeft } from './purchase'
+import { day, dayTime, endAfter, gb, heldSubs, isLow, linkTail, makeNaming, nameIdeas, defaultCopyName, periodLabel, profileName, resetsLeft } from './purchase'
 import { BASIC, GIB, ONCE, STD, link, sub } from './testing'
 
 // 叫法（原型 sn / dn / who）、流量不足、候选名、重名必填
@@ -70,6 +70,12 @@ describe('流量与名字', () => {
     expect([gb(8 * GIB), gb(107 * GIB), gb(1.5 * GIB), gb(2048 * GIB), gb(300 * 1024 ** 2)]).toEqual(['8G', '107G', '1.5G', '2T', '300M'])
     expect(day('2026-11-19T12:00:00', new Date('2026-10-07T00:00:00'))).toBe('11月19日')
     expect(day('2027-01-02T12:00:00', new Date('2026-10-07T00:00:00'))).toBe('2027年1月2日')
+    // 按站点时区，不看浏览器：UTC 12-31 18:30 在上海已是次年 1 月 1 日 02:30；「是不是今年」也按上海算
+    const ny = '2026-12-31T18:30:00Z'
+    expect(day(ny, new Date('2026-12-31T10:00:00Z'), 'Asia/Shanghai')).toBe('2027年1月1日')
+    expect(day(ny, new Date('2026-12-31T17:00:00Z'), 'Asia/Shanghai')).toBe('1月1日')
+    expect(dayTime(ny, new Date('2026-12-31T17:00:00Z'), 'Asia/Shanghai')).toBe('1月1日 02:30')
+    expect(dayTime(ny, new Date('2026-12-31T10:00:00Z'), 'America/Los_Angeles')).toBe('12月31日 10:30')
     expect([periodLabel('month', 1), periodLabel('month', 3), periodLabel('month', 6), periodLabel('one_time', 1), periodLabel('year', 1), periodLabel('month', 12)]).toEqual([
       '1 个月',
       '3 个月',

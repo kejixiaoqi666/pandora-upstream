@@ -1,3 +1,4 @@
+import { formatDate } from '../../../core/format'
 import { payMethodName, type OrderDetail } from '../common/orders'
 import { day, gb, money, type Naming } from '../common/purchase'
 import { planTraffic, type Plan } from '../common/catalog'
@@ -78,10 +79,10 @@ export function doneSub(order: Pick<OrderDetail, 'subscription_id'>, ctx: Pick<D
   return id ? held.find((s) => s.id === id) : undefined
 }
 
-const showEnd = (iso: string | null | undefined) => {
+const showEnd = (iso: string | null | undefined, timeZone: string | undefined) => {
   if (!iso) return ''
   if (new Date(iso).getUTCFullYear() >= 2090) return '永久'
-  return day(iso)
+  return day(iso, undefined, timeZone)
 }
 
 interface DoneLines {
@@ -95,17 +96,17 @@ interface DoneLines {
   showNewLink: boolean
 }
 
-export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription | undefined, plan: Plan | undefined, held: readonly Subscription[], naming: Naming, balance: number | null): DoneLines {
+export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription | undefined, plan: Plan | undefined, held: readonly Subscription[], naming: Naming, balance: number | null, timeZone?: string): DoneLines {
   const paid = paidText(order, c.waived) + (order.balance_applied > 0 && balance !== null ? `；余额还剩 ${money(balance)}` : '')
   const others = held.filter((s) => s.id !== sub?.id)
   const othersFine = others.length ? [`${others.map((x) => `「${naming.sn(x)}」`).join('、')}不受影响`] : []
   const endAt = order.subscription_period_end ?? sub?.current_period_end
-  const end = showEnd(endAt)
+  const end = showEnd(endAt, timeZone)
   switch (c.kind) {
     case 'renew':
       return {
         title: c.revive ? '已恢复使用' : '续费好了',
-        happened: [`${sub ? naming.who(sub) : '这一份'}用到 ${end}${c.was ? `（原来 ${day(c.was)}${c.revive ? '，已过期' : ''}）` : ''}`, paid],
+        happened: [`${sub ? naming.who(sub) : '这一份'}用到 ${end}${c.was ? `（原来 ${day(c.was, undefined, timeZone)}${c.revive ? '，已过期' : ''}）` : ''}`, paid],
         kept: ['链接没变，现在用的设备不用重新添加'],
         showNewLink: false,
       }
@@ -117,7 +118,7 @@ export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription 
       return {
         title: c.revive ? `已恢复使用，换成${np}` : `已换成${np}`,
         happened: [
-          `${was ? `「${was}」` : c.oldPlan ? `你的${c.oldPlan}` : '你的套餐'}已换成${np}${c.was ? `，到期日 ${day(c.was)} → ${end}` : once ? `，${end === '永久' ? '永久有效' : `用到 ${end}`}` : `，用到 ${end}`}`,
+          `${was ? `「${was}」` : c.oldPlan ? `你的${c.oldPlan}` : '你的套餐'}已换成${np}${c.was ? `，到期日 ${day(c.was, undefined, timeZone)} → ${end}` : once ? `，${end === '永久' ? '永久有效' : `用到 ${end}`}` : `，用到 ${end}`}`,
           `${plan ? planTraffic(plan) : '流量'}，从 0 开始算${sub?.device_limit != null ? `；最多 ${sub.device_limit} 台同时用` : ''}`,
           c.refund > 0 ? `${money(c.refund)} 已退到余额${balance !== null ? `，现在余额 ${money(balance)}` : ''}（在「钱包」里，可用于续费、买套餐）` : paid,
         ],
@@ -150,13 +151,14 @@ export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription 
       }
     }
     case 'node': {
-      // 订单上的 subscription_period_end 是那份订阅的到期日，不是节点的；节点用到哪天取地址里带回的报价
+      // 订单上的 subscription_period_end 是那份订阅的到期日，不是节点的；节点用到哪天取地址里带回的报价。
+      // 节点的日期和选购卡、我的独立节点（common/node-shop.ts）一样写 2027-01-12（docs/style/display.md「时间」）
       const name = order.item_name || '独立节点'
-      const until = c.until ? showEnd(c.until) : ''
+      const until = c.until ? formatDate(c.until, timeZone) : ''
       return {
         title: c.was ? '节点续费好了' : '节点买好了',
         happened: [
-          c.was ? `「${name}」用到 ${until}（原来 ${day(c.was)}）` : `「${name}」${until ? `用到 ${until}，` : ''}放进了${sub ? naming.who(sub) : '你的订阅'}`,
+          c.was ? `「${name}」用到 ${until}（原来 ${formatDate(c.was, timeZone)}）` : `「${name}」${until ? `用到 ${until}，` : ''}放进了${sub ? naming.who(sub) : '你的订阅'}`,
           paid,
         ],
         kept: ['链接没变，不用重新添加', ...(sub && !c.was ? [`只出现在${naming.who(sub)}的链接里`] : [])],

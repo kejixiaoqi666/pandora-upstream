@@ -138,6 +138,15 @@
   background: var(--text);
 }
 
+/* 深色下 16% 叠在卡面上只有约 1.6:1，看不清柱子；提到 40%（约 3.5:1，图形至少 3:1），今天那根仍是实色 */
+:global([data-theme='dark']) .bar > i {
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+}
+
+:global([data-theme='dark']) .today .bar > i {
+  background: var(--text);
+}
+
 @keyframes uc-grow {
   from {
     transform: scaleY(0);

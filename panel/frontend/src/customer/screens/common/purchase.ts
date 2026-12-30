@@ -1,4 +1,4 @@
-import { formatMoney } from '../../../core/format'
+import { formatClock, formatDate, formatMoney } from '../../../core/format'
 import { isLive, type Subscription, type SubscriptionLink } from './subscriptions'
 
 // 套餐事实的说法搬到了 catalog.ts（选购页与这里共用），这里转出给老的引用处
@@ -130,16 +130,32 @@ export const money = (minor: number) => formatMoney(minor)
 /** 价签：整元不带小数（¥30），否则两位（¥42.60） */
 export const moneyShort = (minor: number) => (minor % 100 === 0 ? `¥${minor / 100}` : formatMoney(minor))
 
-/** 「11月19日」；不是今年的带上年份 */
-export function day(at: string | Date, now: Date = new Date()): string {
-  const d = typeof at === 'string' ? new Date(at) : at
-  return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}年` : ''}${d.getMonth() + 1}月${d.getDate()}日`
+interface Parts {
+  year: number
+  month: number
+  date: number
+  hour: number
+  minute: number
 }
 
-/** 「10月30日 14:20」：到期精确到分钟（不设宽限期，到点就停） */
-export function dayTime(at: string | Date, now: Date = new Date()): string {
+/** 某时刻在 timeZone 里的年月日时分：借 core/format 的 formatDate、formatClock（没给时区或时区名无效时按浏览器本地时区） */
+function partsIn(d: Date, timeZone: string | undefined): Parts {
+  const [year = 0, month = 0, date = 0] = formatDate(d, timeZone).split('-').map(Number)
+  const [hour = 0, minute = 0] = formatClock(d, timeZone).split(':').map(Number)
+  return { year, month, date, hour, minute }
+}
+
+/** 「11月19日」；不是今年的带上年份。timeZone 是站点时区（useSiteTimeZone()），「是不是今年」也按它算 */
+export function day(at: string | Date, now: Date = new Date(), timeZone?: string): string {
+  const d = partsIn(typeof at === 'string' ? new Date(at) : at, timeZone)
+  return `${d.year !== partsIn(now, timeZone).year ? `${d.year}年` : ''}${d.month}月${d.date}日`
+}
+
+/** 「10月30日 14:20」：到期精确到分钟（不设宽限期，到点就停）；时区同 day */
+export function dayTime(at: string | Date, now: Date = new Date(), timeZone?: string): string {
   const d = typeof at === 'string' ? new Date(at) : at
-  return `${day(d, now)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const p = partsIn(d, timeZone)
+  return `${day(d, now, timeZone)} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
 }
 
 /** 价签后缀：/月、/3 个月、/半年、/年；一次性为空串 */

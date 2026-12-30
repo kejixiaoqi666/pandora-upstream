@@ -39,8 +39,19 @@ export function href(path: string, query?: RouteQuery): string {
 /** 切页；replace=true 不留历史记录（登录后跳转、筛选条件回写地址）。两种方式都会触发 hashchange。 */
 export function navigate(path: string, options: { query?: RouteQuery; replace?: boolean } = {}): void {
   const target = href(path, options.query)
+  replacedTo = options.replace ? target : null
   if (options.replace) window.location.replace(target)
   else window.location.hash = target
+}
+
+// hashchange 分不出是新开一条记录还是替换了当前这条：替换跳转记下目标，外框数「应用内走了几步」时据此不加一
+let replacedTo: string | null = null
+
+/** 当前地址是不是最近一次 navigate(…, { replace: true }) 换来的；问一次就清掉 */
+export function takeReplaced(): boolean {
+  const hit = replacedTo !== null && replacedTo === window.location.hash
+  replacedTo = null
+  return hit
 }
 
 /**

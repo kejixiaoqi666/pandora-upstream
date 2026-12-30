@@ -3,6 +3,7 @@ import { copyText } from '../../../core/clipboard'
 import { failureText } from '../../../core/error-ref'
 import { Tag, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
+import { useSiteTimeZone } from '../../queries'
 import { SHEET_END } from '../common/PayMethodPicker'
 import { shortDate } from '../common/traffic'
 import { LIST } from '../orders/Parts'
@@ -13,6 +14,7 @@ import { useCreateInviteCode, useInvite } from './queries'
 export function InviteCodesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast()
   const { data } = useInvite()
+  const timeZone = useSiteTimeZone()
   const create = useCreateInviteCode()
   if (!data) return null
   const canCreate = canCreateCode(data.codes, data.max_codes)
@@ -46,7 +48,7 @@ export function InviteCodesSheet({ open, onClose }: { open: boolean; onClose: ()
                     <Tag tone={active ? 'ok' : 'neutral'}>{codeStatusLabel(c.status)}</Tag>
                   </span>
                   <span className="mt-1 block text-label text-muted-foreground tabular-nums">
-                    注册 {c.invited} 人 · 访问 {c.visits} 次<span className="max-sm:hidden"> · {shortDate(c.created_at)} 生成</span>
+                    注册 {c.invited} 人 · 访问 {c.visits} 次<span className="max-sm:hidden"> · {shortDate(c.created_at, timeZone)} 生成</span>
                   </span>
                 </span>
                 {active && (

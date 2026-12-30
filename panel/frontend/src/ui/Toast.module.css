@@ -89,10 +89,15 @@
   }
 }
 
-/* 用户端 959 以下有悬浮底部标签栏（64 高、离底 12），提示条抬到它上面（样稿 .toast） */
+/* 用户端 959 以下有悬浮底部标签栏（64 高、离底 12），提示条抬到它上面（样稿 .toast）；
+ * 标签栏上方还浮着角落提醒时，用户端外框在根上设 --toast-bottom（customer/Shell.module.css），再往上抬 */
 @media (max-width: 959px) {
+  /* 缺省 92 = 标签栏 64 + 离底 12 + 16；外框那条规则选择器更具体，有提醒时盖过它 */
+  :root[data-app='customer'] {
+    --toast-bottom: 92px;
+  }
   :root[data-app='customer'] .host {
-    bottom: 92px;
+    bottom: var(--toast-bottom);
   }
 }
 

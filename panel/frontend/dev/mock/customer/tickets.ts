@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { BillingError, isUuid, readStrict } from './billing.ts'
 import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
+import { CLASH_TICKET_ID, markTicketRepliesRead } from './messages.ts'
 import { attachmentView, IMAGE_MAX_BYTES, imageById, imageInfo, imagesOfMessage, imagesWhere, multipartFile, seedImage, storeImage } from '../ticket-images.ts'
 import { mockNow, mockDate } from '../clock.ts'
 
@@ -68,7 +69,7 @@ const ticketNo = () => `TK${mockDate().toISOString().slice(0, 10).replaceAll('-'
 const priorityOf = (category: string) => (category === 'billing' ? 'high' : 'normal')
 const msg = (author_kind: MessageFixture['author_kind'], body: string, at: string): MessageFixture => ({ id: randomUUID(), author_kind, body, created_at: at })
 
-function seed(init: Omit<TicketFixture, 'id' | 'ticket_no' | 'priority' | 'updated_at' | 'resolved_at'> & { resolved_at?: string | null }): TicketFixture {
+function seed(init: Omit<TicketFixture, 'id' | 'ticket_no' | 'priority' | 'updated_at' | 'resolved_at'> & { resolved_at?: string | null; id?: string }): TicketFixture {
   return { id: randomUUID(), ticket_no: ticketNo(), priority: priorityOf(init.category), updated_at: init.messages.at(-1)!.created_at, resolved_at: init.resolved_at ?? null, ...init }
 }
 
@@ -87,7 +88,9 @@ function build(customer: CustomerState, userId: string): TicketFixture[] {
       order: null,
       messages: [msg('user', '每天 9 点到 11 点，香港 01 丢包大概 15%，看视频卡顿。换到香港 02 也一样。', ago(3 * H))],
     }),
+    // 固定 id：消息页那条未读的「工单有新回复」指向它（messages.ts 的 CLASH_TICKET_ID）
     seed({
+      id: CLASH_TICKET_ID,
       subject: '链接添加到 Clash Verge 失败',
       category: 'connect',
       status: 'open',
@@ -299,6 +302,8 @@ export const tickets: MockModule = {
       if (!(await gate(ctx))) return
       const t = find(ctx)
       if (!t) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      // 同 Go MyTicket：看过了就把指向这张工单的「工单有新回复」标已读
+      markTicketRepliesRead(ctx.user.userId, t.id)
       ctx.send(200, detailView(t, ctx.user.displayName))
     },
 

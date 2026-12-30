@@ -63,6 +63,8 @@ export function planCardView(
   naming: Naming,
   now: Date = new Date(),
   price: Price | null = headlinePrice(plan),
+  /** 站点时区（useSiteTimeZone()），「今天起到…」按它写 */
+  timeZone?: string,
 ): PlanCardView {
   const holders = renewOrder(held.filter((s) => s.plan_id === plan.id))
   const owner = holders[0]
@@ -108,9 +110,9 @@ export function planCardView(
     if (price) {
       const end = endAfter(now, price)
       if (plan.kind === 'one_time') {
-        note = end === null ? '永久有效' : `今天起到 ${day(end, now)}`
+        note = end === null ? '永久有效' : `今天起到 ${day(end, now, timeZone)}`
       } else {
-        note = `今天起到 ${day(end!, now)}`
+        note = `今天起到 ${day(end!, now, timeZone)}`
       }
     }
   } else if (owner && label === '购买') {

@@ -24,6 +24,7 @@ import { Traffic } from './Traffic'
 import { LinkedCard, useLinkedSubscription } from './Linked'
 import { useOpenImport, useReportLinkCopied } from '../common/subscriptions'
 import { ReportNotice } from '../../../shell/ReportNotice'
+import { useSiteTimeZone } from '../../queries'
 
 // ---------------------------------------------------------------------------
 // 我的套餐（原型 home）与它的子页（地址见 .agents/rules/screens-customer.md）：
@@ -49,6 +50,7 @@ function MySubs() {
   const openImport = useOpenImport()
   const reportCopied = useReportLinkCopied()
   const h = useHoldings()
+  const timeZone = useSiteTimeZone()
   const { actions, sheets } = useSheets(h)
   const order = useOrder(h.held, h.naming)
   const { query } = useHashLocation()
@@ -140,6 +142,7 @@ function MySubs() {
                   link={h.linkOf(sub.id)}
                   linkPending={h.links.isPending}
                   site={h.site}
+                  timeZone={timeZone}
                   actions={actions}
                   hidden={multi && sub.id !== selected}
                   tabId={multi ? `tab-${sub.id}` : undefined}

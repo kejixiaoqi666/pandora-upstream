@@ -1,10 +1,11 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
 import { cn } from '@/lib/utils'
+import { isApiError } from '../../../core/api-error'
 import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { Input, QueryView } from '../../../ui'
 import { usePageHead } from '../../head'
-import { useBalance } from '../../queries'
+import { useBalance, useSiteTimeZone } from '../../queries'
 import { Btn, Num, Sheet } from '../../kit'
 import { priceFor, usePlans } from '../common/catalog'
 import { Callout, ChoiceList } from '../common/Flow'
@@ -12,7 +13,7 @@ import { useHoldings } from '../common/holdings'
 import { AddToApp } from '../common/ImportSheet'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { SHEET_END } from '../common/PayMethodPicker'
-import { day, gb, heldSubs, makeNaming, money, type Naming } from '../common/purchase'
+import { day as dayIn, gb, heldSubs, makeNaming, money, type Naming } from '../common/purchase'
 import { ResultView, type ResultInfo } from '../common/Result'
 import { UpdateHelpLink } from '../common/UpdateHelp'
 import type { Subscription } from '../common/subscriptions'
@@ -27,6 +28,7 @@ import {
   type RedeemResult,
 } from './queries'
 import {
+  giftConditions,
   giftFace,
   giftKind,
   normalizeGiftCode,
@@ -55,6 +57,7 @@ export function RedeemSheet({
   onDone: (r: RedeemDone) => void
 }) {
   const preview = useGiftPreview()
+  const timeZone = useSiteTimeZone()
   const h = useHoldings()
   const plans = usePlans()
   const [code, setCode] = useState('')
@@ -74,6 +77,7 @@ export function RedeemSheet({
             held: h.held,
             naming: h.naming,
             monthPrice: (id) => plans.data?.find((p) => p.id === id) && priceFor(plans.data.find((p) => p.id === id)!, '1m')?.unit_amount,
+            timeZone,
           },
           options,
           placement?.default_key ?? '',
@@ -139,10 +143,13 @@ function RedeemBody({
   onDone: (r: RedeemDone) => void
 }) {
   const balance = useBalance()
+  const timeZone = useSiteTimeZone()
   const intentKey = useIntentKey()
   const redeemed = useMyGiftCards().data ?? []
   const [picked, setPicked] = useState<string | null>(null)
   const [panelError, setPanelError] = useState<string | null>(null)
+  // 带条件的卡被服务端按条件拒了（不满足新用户 / 付费用户、次数用完）：再点也一样，主按钮灰掉，原因留在下面
+  const [refused, setRefused] = useState(false)
 
   const placement = card?.placement ?? null
   const options = placement?.options ?? []
@@ -150,6 +157,7 @@ function RedeemBody({
   const blocked = placement !== null && options.length === 0 && card ? placementBlocked(card) : false
   const simple = card && (placement === null || options.length === 0) ? simpleRedeem(card) : null
   const chosen = simple ?? selected
+  const conditions = card ? giftConditions(card) : []
 
   function lookup() {
     if (normalized.length < 8) return setError('先输入完整的卡号')
@@ -166,6 +174,7 @@ function RedeemBody({
     preview.reset()
     setPicked(null)
     setPanelError(null)
+    setRefused(false)
   }
 
   function go() {
@@ -182,11 +191,13 @@ function RedeemBody({
           const [subs, links] = await Promise.all([h.subs.refetch(), h.links.refetch()])
           const fresh = heldSubs(subs.data ?? [])
           const bal = (await balance.refetch()).data?.balance ?? null
-          onDone(redeemResult(card, option, r, fresh, before, makeNaming(fresh, links.data), bal))
+          onDone(redeemResult(card, option, r, fresh, before, makeNaming(fresh, links.data), bal, timeZone))
         },
         onError: (e) => {
           if (endsIntent(e)) intentKey.reset()
           setPanelError(failureText(e, '没兑换成，请稍后再试'))
+          // 前端拿不全付费记录、判不了条件满不满足；服务端按条件拒了才知道（Go 回 422、不带 fields）
+          if (conditions.length > 0 && isApiError(e, 'validation_failed') && Object.keys(e.fields).length === 0) setRefused(true)
         },
       },
     )
@@ -232,6 +243,13 @@ function RedeemBody({
         <div className="text-label text-brand">{giftKind(card)}</div>
         <h3 className="m-0 mt-1 text-title wrap-anywhere">{giftFace(card)}</h3>
         <Num className="mt-3 block text-label text-muted-foreground">{normalized}</Num>
+        {conditions.length > 0 && (
+          <ul aria-label="使用条件" className="m-0 mt-3 list-none space-y-1 border-t border-brand-line p-0 pt-3 text-label text-foreground">
+            {conditions.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        )}
       </div>
       {blocked ? (
         <p className={ERROR}>现在没有在用的套餐，这张卡暂时用不了。先续费再来兑换，卡不会过期。</p>
@@ -246,8 +264,8 @@ function RedeemBody({
             />
           )}
           {chosen && <Callout id="redeem-sentence">{chosen.sentence}</Callout>}
-          <Btn tone="hot" full busy={redeem.isPending} disabled={!chosen} onClick={go} id="btn-redeem-go">
-            {chosen ? chosen.verb : '先选一种用法'}
+          <Btn tone="hot" full busy={redeem.isPending} disabled={!chosen || refused} onClick={go} id="btn-redeem-go">
+            {refused ? '这张卡你用不了' : chosen ? chosen.verb : '先选一种用法'}
           </Btn>
         </>
       )}
@@ -276,6 +294,7 @@ export function RedeemResult({ info }: { info: RedeemDone }) {
 /** 兑换过的卡：一张都没有时整块不画 */
 export function GiftHistory() {
   const mine = useMyGiftCards()
+  const timeZone = useSiteTimeZone()
   if (mine.isPending || mine.data?.length === 0) return null
   return (
     <section id="gift-history" aria-label="兑换过的卡">
@@ -285,7 +304,7 @@ export function GiftHistory() {
           <div className={LIST}>
             {rows.map((r, i) => (
               <div key={`${r.redeemed_at}-${i}`} className={ROW}>
-                <RowContent icon="card" title={redemptionGain(r)} sub={`${shortDate(r.redeemed_at)} · ${r.code_hint}`} />
+                <RowContent icon="card" title={redemptionGain(r)} sub={`${shortDate(r.redeemed_at, timeZone)} · ${r.code_hint}`} />
               </div>
             ))}
           </div>
@@ -304,7 +323,9 @@ function redeemResult(
   before: ReadonlySet<string>,
   naming: Naming,
   balance: number | null,
+  timeZone: string | undefined,
 ): RedeemDone {
+  const day = (at: string) => dayIn(at, new Date(), timeZone)
   const sub = fresh.find((s) => s.id === o?.subscription_id)
   const who = sub ? naming.who(sub) : '这一份'
   const end = sub?.current_period_end ? day(sub.current_period_end) : o?.new_period_end ? day(o.new_period_end) : ''

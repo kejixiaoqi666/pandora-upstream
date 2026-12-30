@@ -25,6 +25,8 @@ export function useNotifications() {
   return useQuery({
     queryKey: [...PREFIX, 'list'],
     queryFn: ({ signal }) => api.get('v1/me/notifications', z.object({ notifications: z.array(notificationSchema), unread: z.number().int() }), { query: { limit: NOTIFICATION_LIMIT }, signal }),
+    // 看过工单时那几条「工单有新回复」被后端标已读（notifications.changed）
+    meta: { topics: ['notifications.changed'] },
   })
 }
 

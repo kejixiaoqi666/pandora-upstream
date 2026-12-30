@@ -109,11 +109,14 @@ function Here({ sub, url, tail, onAdded }: { sub: Subscription; url: string; tai
   const reportCopied = useReportLinkCopied()
   const [device, setDevice] = useState<Device>(() => detectDevice(navigator.userAgent, navigator.maxTouchPoints))
   const configured = useClientDownloads().data ?? []
+  // 复制失败：上面只有尾号，把完整链接摊在「手动添加」下面让人自己选中复制
+  const [failed, setFailed] = useState(false)
 
   async function copy(app?: string) {
     const ok = await copyText(url)
     if (ok) reportCopied(sub.id)
-    toast(ok ? (app ? `已复制链接，打开 ${app}，在添加配置的地方粘贴` : '已复制链接，打开 App 粘贴就能添加') : '复制失败，请长按链接手动复制', ok ? 'ok' : 'danger')
+    else setFailed(true)
+    toast(ok ? (app ? `已复制链接，打开 ${app}，在添加配置的地方粘贴` : '已复制链接，打开 App 粘贴就能添加') : '复制失败，完整链接在「手动添加」下面，长按选中后复制', ok ? 'ok' : 'danger')
   }
 
   const list = (dev: Device) => {
@@ -163,15 +166,25 @@ function Here({ sub, url, tail, onAdded }: { sub: Subscription; url: string; tai
 
   return (
     <>
-      <LinkChip
-        label="手动添加"
-        code={`····${tail}`}
-        action={
-          <button type="button" onClick={() => void copy()}>
-            复制
-          </button>
-        }
-      />
+      <div>
+        <LinkChip
+          label="手动添加"
+          code={`····${tail}`}
+          action={
+            // 字只有一行高：点击区撑到 40 高（条本身 50 高，不挪位）
+            <button type="button" className="inline-flex! h-10! items-center!" onClick={() => void copy()}>
+              复制
+            </button>
+          }
+        />
+        {/* 出在条下面：插在上面会把刚点的按钮推走 */}
+        <Reveal open={failed} className="pt-3">
+          <div className="rounded-xl bg-sunken px-4 py-3 text-label">
+            <p className="my-0 text-muted-foreground">没能自动复制。长按下面的链接选中后复制，链接谁拿到谁能用，别发给别人：</p>
+            <p className="my-0 pt-1 wrap-anywhere select-all">{url}</p>
+          </div>
+        </Reveal>
+      </div>
       <div className="space-y-2">
         <Segmented label="这台设备的系统" options={DEVICE_OPTIONS} value={device} onChange={setDevice} className={DEVICE_SEG} />
         <div key={device} className="animate-enter">
@@ -187,6 +200,8 @@ function Other({ sub, url }: { sub: Subscription; url: string }) {
   const reportCopied = useReportLinkCopied()
   const [device, setDevice] = useState<Device>(() => guessDeviceFromName(sub.label))
   const [copied, setCopied] = useState(false)
+  // 复制失败时也把原文摊开（提示让人长按下面的文字）
+  const [failed, setFailed] = useState(false)
   const downloads = useClientDownloads().data ?? []
   const app = CLIENTS[device].top[0]!.name
   const message = shareMessage(device, url, downloadFor(downloads, device, app))
@@ -196,7 +211,7 @@ function Other({ sub, url }: { sub: Subscription; url: string }) {
     if (ok) {
       setCopied(true)
       reportCopied(sub.id)
-    }
+    } else setFailed(true)
     toast(ok ? (again ? '已复制这段话' : '已复制链接和说明') : '复制失败，请长按下面的文字手动复制', ok ? 'ok' : 'danger')
   }
 
@@ -209,6 +224,7 @@ function Other({ sub, url }: { sub: Subscription; url: string }) {
         onChange={(d) => {
           setDevice(d)
           setCopied(false)
+          setFailed(false)
         }}
         className={DEVICE_SEG}
       />
@@ -217,9 +233,9 @@ function Other({ sub, url }: { sub: Subscription; url: string }) {
           {copied ? '再复制一次这段话' : '复制链接和说明，发给对方'}
         </Btn>
         {/* 复制后的原文出在按钮下面：插在上面会把刚点的按钮推走 */}
-        <Reveal open={copied} className="pt-3">
+        <Reveal open={copied || failed} className="pt-3">
           <div className="rounded-xl bg-sunken px-4 py-3 text-label" id="share-msg">
-            <p className="my-0 text-muted-foreground">已复制。链接谁拿到谁能用，只发给对方本人：</p>
+            <p className="my-0 text-muted-foreground">{copied ? '已复制。' : '没能自动复制，长按选中下面的文字后复制。'}链接谁拿到谁能用，只发给对方本人：</p>
             <p className="my-0 pt-1 wrap-anywhere whitespace-pre-line">{message}</p>
           </div>
         </Reveal>

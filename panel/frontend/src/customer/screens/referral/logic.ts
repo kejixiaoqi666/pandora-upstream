@@ -171,7 +171,7 @@ type Withdrawal = Commission['withdrawals'][number]
 
 type RecordStatus = Pick<CommissionRecord, 'status' | 'tag' | 'tone'>
 
-function entryStatus(e: Entry, now: Date): RecordStatus {
+function entryStatus(e: Entry, now: Date, timeZone?: string): RecordStatus {
   switch (e.status) {
     case 'pending':
       if (e.under_review) {
@@ -181,7 +181,7 @@ function entryStatus(e: Entry, now: Date): RecordStatus {
       if (new Date(e.frozen_until).getTime() <= now.getTime()) {
         return { status: '即将解冻', tag: 'info', tone: 'plus' }
       }
-      return { status: `冻结至 ${shortDate(e.frozen_until)}`, tag: 'info', tone: 'plus' }
+      return { status: `冻结至 ${shortDate(e.frozen_until, timeZone)}`, tag: 'info', tone: 'plus' }
     case 'available':
       return { status: '可用', tone: 'plus' }
     case 'voided':
@@ -212,13 +212,14 @@ export function txExplorerUrl(method: string, hash: string): string | null {
   }
 }
 
-export function commissionRecords(c: Commission, now: Date = new Date()): CommissionRecord[] {
+/** 日期按站点时区 timeZone（useSiteTimeZone()）写，没给按浏览器本地 */
+export function commissionRecords(c: Commission, now: Date = new Date(), timeZone?: string): CommissionRecord[] {
   const rows: CommissionRecord[] = []
   c.entries.forEach((e, i) => {
     // 分站收益（分销分站订单的利润）：没有邀请人与被邀请人，只写日期
     const shop = e.source === 'shop'
     const title = shop ? '分站收益' : e.level <= 1 ? '好友付款返佣' : `第 ${e.level} 级好友付款返佣`
-    const metaBase = shortDate(e.created_at)
+    const metaBase = shortDate(e.created_at, timeZone)
     const meta = !shop && e.level <= 1 && e.from ? `${metaBase} · ${e.from}` : metaBase
     rows.push({
       key: `e${i}`,
@@ -228,11 +229,11 @@ export function commissionRecords(c: Commission, now: Date = new Date()): Commis
       amount: e.amount,
       icon: shop ? 'store' : 'gift',
       at: e.created_at,
-      ...entryStatus(e, now),
+      ...entryStatus(e, now, timeZone),
     })
   })
   for (const t of c.transfers) {
-    rows.push({ key: `t${t.ledger_txn_id}`, title: '转入余额', meta: shortDate(t.created_at), amount: -t.amount, status: '已完成', tone: 'minus', icon: 'wallet', at: t.created_at })
+    rows.push({ key: `t${t.ledger_txn_id}`, title: '佣金转入余额', meta: shortDate(t.created_at, timeZone), amount: -t.amount, status: '已完成', tone: 'minus', icon: 'wallet', at: t.created_at })
   }
   for (const w of c.withdrawals) {
     const reason = w.status === 'rejected' && w.reject_reason ? ` · ${w.reject_reason}` : ''
@@ -242,7 +243,7 @@ export function commissionRecords(c: Commission, now: Date = new Date()): Commis
       key: `w${w.id}`,
       title: '提现',
       ref: withdrawMethodLabel(w.method),
-      meta: shortDate(w.requested_at) + reason,
+      meta: shortDate(w.requested_at, timeZone) + reason,
       amount: -w.amount,
       icon: 'out',
       at: w.requested_at,

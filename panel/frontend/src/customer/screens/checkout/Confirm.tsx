@@ -4,6 +4,7 @@ import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Empty, Input } from '../../../ui'
 import { usePageHead } from '../../head'
+import { useSiteTimeZone } from '../../queries'
 import { Btn } from '../../kit'
 import { LoadError } from '../common/Blocks'
 import { methodRows, paymentQuery, usableMethods, usePaymentMethods, type Plan } from '../common/catalog'
@@ -201,6 +202,7 @@ function Priced({
   const client = useQueryClient()
   const payable = useOrderPayable()
   const intentKey = useIntentKey()
+  const timeZone = useSiteTimeZone()
   // 档位的键：价格档 id；加油包没有价格档，用流量字节数
   const keyOf = (r: QuoteRow) => r.price_id ?? (r.boost_bytes !== null ? String(r.boost_bytes) : null)
   const initialPriceId = () => {
@@ -228,7 +230,7 @@ function Priced({
   const row = tiers.find((r) => keyOf(r) === priceId) ?? (target.kind === 'boost' ? null : (goneLength && sameLengthTier(tiers, goneLength)) || defaultTier(tiers, sub, requested)) ?? tiers[0]!
   const split = balanceSplit(row, useBalance)
   const methods = usePaymentMethods(split.payable > 0 ? split.payable : undefined)
-  const copy = confirmCopy({ target, sub, plan, oldPlan, row, naming: h.naming, held: h.held, now: new Date() })
+  const copy = confirmCopy({ target, sub, plan, oldPlan, row, naming: h.naming, held: h.held, now: new Date(), timeZone })
   const methodList = methods.data ?? []
   const method = pickMethod(methodList, methodChoice ?? '', split.payable)
   const pay = payCopy(quote, row, split, useBalance, copy.verb, methodRows(usableMethods(methodList, split.payable)).map((m) => m.label).join('、'))
@@ -258,7 +260,8 @@ function Priced({
     })
     const toPay = (orderId: string) => {
       armLaunch(orderId)
-      navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) } })
+      // replace：确认页不留在历史里。付款页返回再落到这里，报价会被这张没付的单拦成 order_pending；完成页返回会再付一次
+      navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, ...paymentQuery(method) }, replace: true })
     }
     setBusy(true)
     try {
@@ -269,7 +272,7 @@ function Priced({
       const order = await create.mutateAsync({ ...request, key: intentKey.keyFor(request) })
       intentKey.reset()
       void client.invalidateQueries({ queryKey: ['customer'] })
-      if (order.status === 'fulfilled') return navigate(`/checkout/done/${order.order_id}`, { query: ctx })
+      if (order.status === 'fulfilled') return navigate(`/checkout/done/${order.order_id}`, { query: ctx, replace: true })
       placedOrders.remember(intent, { orderId: order.order_id })
       toPay(order.order_id)
     } catch (e) {

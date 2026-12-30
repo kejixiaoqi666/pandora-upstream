@@ -27,12 +27,14 @@ interface ExpiryText {
 export function expiryText(
   sub: Pick<Subscription, 'status' | 'current_period_end' | 'permanent'>,
   now: Date = new Date(),
+  /** 站点时区（useSiteTimeZone()）；缺省按浏览器 */
+  timeZone?: string,
 ): ExpiryText {
   if (sub.permanent) return { main: '永久有效', sub: '', tone: 'ok' }
   if (!sub.current_period_end) return { main: '长期有效', sub: '', tone: 'ok' }
   const end = new Date(sub.current_period_end)
   const ms = end.getTime() - now.getTime()
-  const at = dayTime(end, now)
+  const at = dayTime(end, now, timeZone)
   if (ms <= 0 || sub.status === 'expired') {
     const n = Math.floor(Math.max(0, -ms) / DAY_MS)
     return { main: n >= 1 ? `已过期 ${n} 天` : '今天已过期', sub: `${at} 到期`, tone: 'danger' }
@@ -87,8 +89,8 @@ export function nextUsageText(sub: Pick<Subscription, 'plan_kind' | 'usage' | 'n
 }
 
 /** 右上角胶囊：过期写「已到期」，其余同 expiryText 的主句 */
-export function pillText(sub: Pick<Subscription, 'status' | 'current_period_end' | 'permanent'>, now: Date = new Date()): string {
-  return isExpiredNow(sub, now) ? '已到期' : expiryText(sub, now).main
+export function pillText(sub: Pick<Subscription, 'status' | 'current_period_end' | 'permanent'>, now: Date = new Date(), timeZone?: string): string {
+  return isExpiredNow(sub, now) ? '已到期' : expiryText(sub, now, timeZone).main
 }
 
 export interface HeroTraffic {
@@ -161,15 +163,15 @@ export function trafficPace(
 }
 
 /** 主卡底下那行灰字：「11月27日 16:03 到期 · 3 / 5 台设备在线」；永久「没有到期日 · …」；不限台数「3 台设备在线 · 不限台数」 */
-export function metaLine(sub: Pick<Subscription, 'permanent' | 'current_period_end' | 'online_devices' | 'device_limit'>, now: Date = new Date()): string {
-  const when = sub.permanent ? '没有到期日' : sub.current_period_end ? `${dayTime(sub.current_period_end, now)} 到期` : '长期有效'
+export function metaLine(sub: Pick<Subscription, 'permanent' | 'current_period_end' | 'online_devices' | 'device_limit'>, now: Date = new Date(), timeZone?: string): string {
+  const when = sub.permanent ? '没有到期日' : sub.current_period_end ? `${dayTime(sub.current_period_end, now, timeZone)} 到期` : '长期有效'
   const devices = sub.device_limit === null ? `${sub.online_devices} 台设备在线 · 不限台数` : `${sub.online_devices} / ${sub.device_limit} 台设备在线`
   return `${when} · ${devices}`
 }
 
 /** 已到期的大字（样稿 .gone）：「10月2日到期了」 */
-export function goneText(sub: Pick<Subscription, 'current_period_end'>, now: Date = new Date()): string {
-  return sub.current_period_end ? `${day(sub.current_period_end, now)}到期了` : '已经到期了'
+export function goneText(sub: Pick<Subscription, 'current_period_end'>, now: Date = new Date(), timeZone?: string): string {
+  return sub.current_period_end ? `${day(sub.current_period_end, now, timeZone)}到期了` : '已经到期了'
 }
 
 /** 订阅套餐本期流量不够时马上能恢复的办法，按先后取第一个有的：重置本期流量、加油包、换更大的；都没有为 null */
@@ -190,14 +192,14 @@ const FIX_WORD: Readonly<Record<QuickFix, string>> = { reset: '重置本期流�
  * 续上的新一期从原到期日才开始（12-23 走查第 2 条，付了钱照样断网到期末），所以先说马上能恢复的办法（quickFix），
  * 续费只说新流量哪天有；不能续的不提续费。
  */
-export function lowTip(sub: Subscription, now: Date = new Date()): { title: string; text: string } | null {
+export function lowTip(sub: Subscription, now: Date = new Date(), timeZone?: string): { title: string; text: string } | null {
   if (isExpiredNow(sub, now) || !isLow(sub)) return null
   const out = leftOf(sub).left === 0
   let recover = ''
   if (sub.plan_kind === 'subscription') {
     const nextInPeriod = sub.next_reset_at !== null && sub.current_period_end !== null && new Date(sub.next_reset_at) < new Date(sub.current_period_end)
     const fix = quickFix(sub, now)
-    const renewDay = sub.renewable && sub.current_period_end ? day(sub.current_period_end, now) : null
+    const renewDay = sub.renewable && sub.current_period_end ? day(sub.current_period_end, now, timeZone) : null
     if (nextInPeriod) recover = '到下一期恢复'
     else if (fix) recover = `${FIX_WORD[fix]}马上就能用${out && renewDay ? `；续费的新一期 ${renewDay} 才开始` : ''}`
     else if (renewDay) recover = `续费后 ${renewDay} 起恢复`
@@ -212,12 +214,12 @@ export function lowTip(sub: Subscription, now: Date = new Date()): { title: stri
  * 续费价那档已下架或拿不到时写「续费，恢复使用 · 续到 …」（确认页会默认别的档，按钮价对不上）。
  * 能不能续只看 renewable；原来那档下架或没记录（如迁移来的订阅）时 renew_until 为空，只写「续费」，确认页照样列在售的各档。
  */
-export function renewText(sub: Subscription, now: Date = new Date()): string | null {
+export function renewText(sub: Subscription, now: Date = new Date(), timeZone?: string): string | null {
   if (!sub.renewable) return null
-  if (!isExpiredNow(sub, now)) return sub.renew_until === null ? '续费' : `续费 · 到 ${day(sub.renew_until, now)}`
+  if (!isExpiredNow(sub, now)) return sub.renew_until === null ? '续费' : `续费 · 到 ${day(sub.renew_until, now, timeZone)}`
   const p = sub.renewal_price
   if (p?.available && p.billing_interval !== 'one_time') return `续费，恢复使用 · ${moneyShort(p.unit_amount)}${perPeriod(p.billing_interval, p.interval_count)}`
-  return sub.renew_until === null ? '续费，恢复使用' : `续费，恢复使用 · 续到 ${day(sub.renew_until, now)}`
+  return sub.renew_until === null ? '续费，恢复使用' : `续费，恢复使用 · 续到 ${day(sub.renew_until, now, timeZone)}`
 }
 
 /** 订阅套餐生效中但不再续费（归档、关了续费）：到期后结束，给「换个套餐」的出路 */

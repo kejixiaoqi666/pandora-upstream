@@ -67,7 +67,7 @@ function ModalDialog({
   bodyClassName,
   children,
 }: ModalProps) {
-  // 挂着就是开着：关闭由 AnimatePresence 卸载它，useModalDialog 卸载时关掉 <dialog>
+  // 挂着就是开着：关闭由 AnimatePresence 卸载它，useModalDialog 卸载时关掉 <dialog>、把焦点还给点开它的按钮
   const { ref, onCancel, onPointerDown, onClick } = useModalDialog(true, onClose, dismissible)
   useExitAnimation(ref)
   // 打开时照旧居中，量下这时的顶边钉住：之后里面多一行报错、换一步，弹窗只往下长，正在点的控件不跟着上移。
