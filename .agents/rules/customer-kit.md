@@ -11,7 +11,7 @@ kit 是用户端旧的一套组件（CSS Modules，照样稿 `panel/frontend/dev
 
 设计系统只看 `design-spec.md`（用户端独有的在 `design-spec-customer.md` 第 9 节）。本文件只讲 kit 组件怎么用。
 
-订阅导入页（`src/customer/import/`）也用 kit（`Btn`、`Hero` 的 `Bar` / `Meta`、`List`），因为单页构建不能带上 `ui/index.ts` 连出的 worker，它直接引组件文件，不经 `kit/index.ts`。改 kit 组件时导入页跟着变，看界面守卫里 `customer-import-*` 的截图对比。
+订阅导入页与分销分站（`src/customer/import/`、`src/customer/shop/`）也用 kit（`Btn`、`Hero` 的 `Bar` / `Meta`、`List`），因为单页构建不能带上 `ui/index.ts` 连出的 worker，它们直接引组件文件，不经 `kit/index.ts`。改 kit 组件时这两页跟着变：导入页看界面守卫里 `customer-import-*` 的截图对比，分站不在界面守卫里，要自己截图看。
 
 ## 什么时候用 kit、什么时候用 ui/
 
