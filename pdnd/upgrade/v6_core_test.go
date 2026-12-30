@@ -72,9 +72,9 @@ func v6MakeManifest(t *testing.T, version string, serial uint64, goarch string, 
 }
 
 type drillService struct {
-	mu          sync.Mutex
-	restarts    int
-	onRestart   func(n int) error
+	mu        sync.Mutex
+	restarts  int
+	onRestart func(n int) error
 }
 
 func (s *drillService) Restart(_ context.Context, _ string) error {
