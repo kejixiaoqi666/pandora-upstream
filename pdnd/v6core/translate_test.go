@@ -406,6 +406,14 @@ func TestTranslateStrictDurationsAndEnvelope(t *testing.T) {
 				t.Fatalf("%s accepted", key)
 			}
 		}
+		zero := map[string]any{}
+		for k, v := range raw {
+			zero[k] = v
+		}
+		zero["up_mbps"], zero["down_mbps"] = 0, 0
+		if _, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: zero}, nil); err != nil {
+			t.Fatalf("%s rejected zero bandwidth limits: %v", proto, err)
+		}
 	}
 	if _, err := TranslateInbound(&core.InboundConfig{Protocol: "tuic", Port: 443, Raw: map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k", "udp_timeout": "5m"}}, nil); err != nil {
 		t.Fatal(err)

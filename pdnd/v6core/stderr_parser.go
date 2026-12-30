@@ -319,7 +319,7 @@ func (p *stderrParser) parseTrafficLine(line string) {
 		}
 		fields, ok := parseFields(strings.TrimPrefix(line, "user_traffic_snap "))
 		row := trafficSnapshotRow{}
-		if !ok || !exactFields(fields, "user_id", "gen", "up", "down", "final") || !parseUintField(fields, "user_id", &row.UID) || row.UID > uint64(^uint64(0)>>1) || !parseUintField(fields, "gen", &row.Gen) || !parseUintField(fields, "up", &row.Up) || !parseUintField(fields, "down", &row.Down) {
+		if !ok || !exactFields(fields, "user_id", "gen", "up", "down", "final") || !parseUintField(fields, "user_id", &row.UID) || row.UID == 0 || row.UID > probeWireUID || !parseUintField(fields, "gen", &row.Gen) || !parseUintField(fields, "up", &row.Up) || !parseUintField(fields, "down", &row.Down) {
 			p.traffic.valid = false
 			return
 		}
@@ -406,7 +406,7 @@ func (p *stderrParser) parseOnlineLine(line string) {
 		var conns uint64
 		device, dok := fields["device"]
 		source := fields["source"]
-		if !ok || !exactFields(fields, "user_id", "device", "conns", "source") || !parseUintField(fields, "user_id", &uid) || !parseUintField(fields, "conns", &conns) || uid > uint64(^uint64(0)>>1) || conns == 0 || !dok || device == "" || (source != "main" && source != "plain") {
+		if !ok || !exactFields(fields, "user_id", "device", "conns", "source") || !parseUintField(fields, "user_id", &uid) || !parseUintField(fields, "conns", &conns) || uid == 0 || uid > probeWireUID || conns == 0 || !dok || device == "" || (source != "main" && source != "plain") {
 			p.online.valid = false
 			return
 		}
