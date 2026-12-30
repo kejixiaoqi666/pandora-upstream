@@ -266,6 +266,30 @@ test('customer：订单页点开一笔，被点的那行不挪位（375 与 1280
   }
 })
 
+// 从「我的」点进订单页：外框早就取过待支付，页面却等列表也到了才一起画，待支付卡插到骨架上面，
+// 筛选条连同列表被顶下 274px（12-30，375 宽）。已在缓存的待支付要先画出来，列表晚到也顶不动筛选条
+test('customer：站内点进订单页，列表晚到时筛选条不被待支付顶下去（375）', async ({ browser }) => {
+  const page = await openApp(browser, 'customer', { path: '/me', width: 375 })
+  await expect(page.getByText('笔待支付').first()).toBeAttached()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  // 只扣住订单列表，待支付那一条照常（已在缓存里，本来也不会再取）
+  await page.route(/\/v1\/orders\?/, async (route) => {
+    if (!new URL(route.request().url()).searchParams.get('status')?.includes('pending_payment')) await held
+    await route.continue()
+  })
+  await page.locator('main a[href$="/orders"]').click()
+  // 待支付卡下面那一块：列表没到时是骨架（筛选条也画成骨架，读屏看不到），到了换成真的
+  const below = page.locator('[data-slot="orders"] > :nth-child(2)')
+  await expect(page.getByRole('region', { name: '待支付' })).toBeVisible()
+  await expect(page.getByLabel('订单加载中')).toBeVisible()
+  const before = (await below.boundingBox())!
+  release()
+  await expect(page.getByRole('radiogroup', { name: '订单状态' })).toBeVisible()
+  const after = (await below.boundingBox())!
+  expect(Math.abs(after.y - before.y), '列表到了把筛选条顶下去了').toBeLessThan(1)
+})
+
 // 换优惠码时页面留着上一份报价（不退回占位、不清掉填过的东西），那份的金额已经不对了，这段时间不能拿它下单
 test('customer：换优惠码等新报价时，点按钮不下单，起的名字还在', async ({ browser }) => {
   const page = await openApp(browser, 'customer', { path: '/checkout?new=6f1c2a10-0000-4000-8000-000000000003', width: 1280 })

@@ -43,7 +43,11 @@ export default function Orders({ rest }: CustomerScreenProps) {
   const pages = useOrderPages(filter)
   // 待支付、列表两样都到了才画：到得有先后（1280 宽 slow 场景差 3 秒多），先到的那块会把下面已画好的顶下去。
   // 迁移前的订单排在最下面，同样等着，不然它先画在骨架下面，列表一到又被推走
-  const waiting = useOpenOrders().isPending || pages.isPending
+  const open = useOpenOrders()
+  const waiting = open.isPending || pages.isPending
+  // 外框（侧栏计数、「我的」页、角落提醒）一直挂着同一个待支付查询，站内点进来时它多半已在缓存：
+  // 进页那一刻就有的，待支付卡直接画真的、只让下面的列表画骨架，列表到了也顶不动上面
+  const [warm] = useState(() => !open.isPending)
 
   const state: PayState | null = returning ? { phase: 'confirm', orderId: selected } : pay
   const closePay = () => {
@@ -53,7 +57,7 @@ export default function Orders({ rest }: CustomerScreenProps) {
 
   return (
     <div data-slot="orders" className="space-y-8 text-foreground">
-      <PendingOrders onPay={setPay} hold={waiting} />
+      <PendingOrders onPay={setPay} hold={waiting && !warm} />
       <OrderList pages={pages} waiting={waiting} filter={filter} selected={selected} />
       {!waiting && <LegacyOrders />}
       <PaymentModal state={state} onClose={closePay} />
@@ -102,7 +106,8 @@ function OrderList({
 
   // 两样都没回来时筛选条也画成骨架，回来后整块换成真的：待支付有几张、有多高事先不知道，
   // 不先画真筛选条：待支付一到就把它连同列表往下顶（12-30 实测 375 宽顶下 274px，layout-shift 0.249）；
-  // 也不先给待支付留一块占位：大多数没有待支付的人会看到它凭空出现又收回
+  // 也不先给待支付留一块占位：大多数没有待支付的人会看到它凭空出现又收回。
+  // 待支付进页时已在缓存的（上面的 warm），卡片已经画在这块骨架上面，这里只剩列表在等
   if (waiting) {
     return (
       <ListSkeleton
