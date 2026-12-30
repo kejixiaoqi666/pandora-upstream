@@ -13,9 +13,8 @@ const config: StorybookConfig = {
   },
   stories: ['../src/styles/*.mdx', '../src/styles/*.stories.tsx', '../src/ui/**/*.stories.tsx', '../src/components/ui/*.stories.tsx'],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y', '@storybook/addon-vitest'],
+  // 组件 props 表用 Storybook 11 默认的服务端 docgen（读本工程的 typescript）；构建期的 react-docgen 已弃用，不再配
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
-  // 组件 props 表由 react-docgen 出，够用；不起 TypeScript 编译器
-  typescript: { reactDocgen: 'react-docgen' },
 }
 
 export default config

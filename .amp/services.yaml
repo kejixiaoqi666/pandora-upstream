@@ -38,7 +38,7 @@ services:
       title: HTML 原型（改文件自动刷新）
       description: 地址最后换成 dev/prototype 里的文件名看别的原型；改文件后页面自己刷新，浮动批注按钮可以直接点元素提意见。
   storybook:
-    command: npm run storybook -- --ci --no-open --host 0.0.0.0 --port "$PORT" --exact-port
+    command: npm run storybook -- --ci --host 0.0.0.0 --port "$PORT" --exact-port
     cwd: panel/frontend
     port: 6006
     health: /index.json
