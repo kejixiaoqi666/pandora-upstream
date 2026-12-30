@@ -189,6 +189,36 @@ func TestRedactorClientIPMasking(t *testing.T) {
 			in:   "peer=::1:error",
 			want: "peer=::1:error",
 		},
+		{
+			name: "ipv6_double_colon_error",
+			in:   "peer=2001:db8::error",
+			want: "peer=2001:db8::/48:error",
+		},
+		{
+			name: "ipv6_fe80_double_colon_error",
+			in:   "peer=fe80::error",
+			want: "peer=fe80::/48:error",
+		},
+		{
+			name: "ipv6_double_colon_eof",
+			in:   "peer=2001:db8::eof",
+			want: "peer=2001:db8::/48:eof",
+		},
+		{
+			name: "ipv6_double_colon_timeout",
+			in:   "peer=2001:db8::timeout",
+			want: "peer=2001:db8::/48:timeout",
+		},
+		{
+			name: "ipv6_triple_colon_error_no_double_colon_sep",
+			in:   "peer=2001:db8:::error",
+			want: "peer=2001:db8::/48:error",
+		},
+		{
+			name: "ipv6_double_colon_masked_idempotent",
+			in:   "peer=2001:db8::/48",
+			want: "peer=2001:db8::/48",
+		},
 	}
 
 	for _, tc := range cases {

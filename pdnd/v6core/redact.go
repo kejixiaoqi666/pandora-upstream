@@ -105,8 +105,8 @@ func parseBareIPv6Candidate(cand string, nextIsWord bool) (trimStart int, trimEn
 		return 0, 0, netip.Addr{}, false
 	}
 	trimmedEnd := len(cand)
-	// 处理紧跟冒号分隔符的情况（例如 2001:db8::1:err），保留结尾单个冒号。
-	if strings.HasSuffix(cand, ":") && !strings.HasSuffix(cand, "::") {
+	// 处理紧跟冒号分隔符的情况（例如 2001:db8::1:err），仅剥离结尾单个 ':'，绝不截断 '::'。
+	if len(cand) >= 2 && cand[len(cand)-1] == ':' && cand[len(cand)-2] != ':' {
 		trimmedEnd = len(cand) - 1
 	}
 	base := cand[:trimmedEnd]
@@ -200,6 +200,11 @@ func redactIPs(text string) string {
 			}
 			b.WriteString(text[last:absStart])
 			b.WriteString(masked)
+			// 双冒号边界直接贴着后缀单词（如 2001:db8::error / ::timeout）时补回 ':' 分隔符；
+			// 若原文已有 ':'（如 2001:db8:::error）则不重复写入。
+			if strings.HasSuffix(text[absStart:absEnd], "::") && absEnd < len(text) && isBareIPv6WordChar(text[absEnd]) {
+				b.WriteByte(':')
+			}
 			last = absEnd
 		}
 		if last > 0 {
