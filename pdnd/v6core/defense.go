@@ -36,12 +36,15 @@ var (
 	defenseLevelsCache sync.Map
 )
 
+// WarmupDefenseLevels 在启动阶段探测一次，确保运行期只命中缓存，不同步 fork 外部命令。
+func WarmupDefenseLevels(bin string) bool { return supportsDefenseLevels(bin) }
+
 func probeDefenseLevels(bin string) bool {
 	// 测试辅助脚本和 Go 测试二进制的 --help 可能启动真实子流程，不能把探测变成副作用。
 	if strings.HasSuffix(bin, ".sh") || strings.HasSuffix(bin, ".test") {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, bin, "--help").CombinedOutput()
 	return strings.Contains(string(out), "--defense-levels-file")
@@ -229,15 +232,19 @@ func (e *Engine) ApplyPanelDefense(consumer string, s core.PanelDefenseSettings)
 	settingsChanged := !oldHasSettings || oldSettings != s
 	dm.mu.Unlock()
 
+	var diskBackup []defenseDiskBackup
 	if wasEnforce != nowEnforce || (levelsSupported && settingsChanged) {
+		diskBackup = e.snapshotDefenseFiles(prefix)
 		if err := e.syncDefenseModeToggleLocked(prefix, nowEnforce, hasUnexpiredSnap || (levelsSupported && settingsChanged)); err != nil {
-			// 切换失败时回退旧设置与修订号，不向面板虚报已生效。
+			// 切换失败时先回退内存与磁盘，再用旧设置重建子进程基线，避免三者分裂。
 			dm.mu.Lock()
 			c = dm.getOrCreateLocked(consumer)
 			c.settings = oldSettings
 			c.hasSettings = oldHasSettings
 			dm.mu.Unlock()
-			return err
+			e.restoreDefenseFiles(diskBackup)
+			recoverErr := e.syncDefenseModeToggleLocked(prefix, wasEnforce, hasUnexpiredSnap)
+			return errors.Join(err, recoverErr)
 		}
 	}
 	return nil

@@ -14,6 +14,53 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type defenseDiskBackup struct {
+	state     *inboundState
+	levels    []byte
+	hadLevels bool
+	bundle    []byte
+	hadBundle bool
+}
+
+func (e *Engine) snapshotDefenseFiles(prefix string) []defenseDiskBackup {
+	var out []defenseDiskBackup
+	for _, state := range e.matchingInbounds(prefix) {
+		b := defenseDiskBackup{state: state}
+		if data, err := os.ReadFile(filepath.Join(state.dir, "defense_levels.tab")); err == nil {
+			b.levels, b.hadLevels = data, true
+		}
+		if data, err := os.ReadFile(filepath.Join(state.dir, defenseBundleFilename)); err == nil {
+			b.bundle, b.hadBundle = data, true
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func (e *Engine) restoreDefenseFiles(backups []defenseDiskBackup) {
+	for _, b := range backups {
+		if b.state == nil {
+			continue
+		}
+		levelsPath := filepath.Join(b.state.dir, "defense_levels.tab")
+		if b.hadLevels {
+			if _, err := WriteSecretFileAtomic(b.state.dir, "defense_levels.tab", b.levels); err != nil {
+				e.warnLog("v6 defense levels rollback failed", "tag", b.state.tag, "err", sanitizeFileErr(err))
+			}
+		} else if err := os.Remove(levelsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			e.warnLog("v6 defense levels rollback remove failed", "tag", b.state.tag, "err", sanitizeFileErr(err))
+		}
+		bundlePath := filepath.Join(b.state.dir, defenseBundleFilename)
+		if b.hadBundle {
+			if _, err := WriteSecretFileAtomic(b.state.dir, defenseBundleFilename, b.bundle); err != nil {
+				e.warnLog("v6 defense bundle rollback failed", "tag", b.state.tag, "err", sanitizeFileErr(err))
+			}
+		} else if err := os.Remove(bundlePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			e.warnLog("v6 defense bundle rollback remove failed", "tag", b.state.tag, "err", sanitizeFileErr(err))
+		}
+	}
+}
+
 type appliedBundleBackup struct {
 	state      *inboundState
 	p          *childProcess

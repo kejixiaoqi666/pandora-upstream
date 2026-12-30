@@ -182,6 +182,7 @@ func runV6(cfg *config, bin string, cliWorkers string, cliPin *bool, log *slog.L
 	if err := engine.Start(ctx); err != nil {
 		return fmt.Errorf("启动 V6 内核失败: %w", err)
 	}
+	v6core.WarmupDefenseLevels(bin)
 	defer engine.Close()
 	// V6 数据面由外部进程承载；NativeCore 仍负责本机 defense.json 的内核防火墙与访问留证。
 	controlKernel := nativekernel.NewNativeCoreWithLogger(nil, log)
