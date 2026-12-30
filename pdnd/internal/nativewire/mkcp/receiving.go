@@ -173,7 +173,11 @@ func (l *AckList) Flush(current timestamp, rto uint32, conv uint16,
 		timeout = 20
 	}
 
-	seg := &AckSegment{Conv: conv, ReceivingNext: receivingNext, ReceivingWindow: receivingWindow}
+	// 拆出的每一段都带窗口：对端按顺序处理，最后一段的值覆盖前面的。
+	newSegment := func() *AckSegment {
+		return &AckSegment{Conv: conv, ReceivingNext: receivingNext, ReceivingWindow: receivingWindow}
+	}
+	seg := newSegment()
 	sent := 0
 	flush := func() {
 		if len(seg.NumberList) == 0 && !l.dirty {
@@ -183,7 +187,7 @@ func (l *AckList) Flush(current timestamp, rto uint32, conv uint16,
 			sent++
 		}
 		l.dirty = false
-		seg = &AckSegment{Conv: conv, ReceivingNext: receivingNext}
+		seg = newSegment()
 	}
 
 	for i := range l.numbers {

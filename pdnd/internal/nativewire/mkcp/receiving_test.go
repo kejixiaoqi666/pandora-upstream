@@ -291,21 +291,28 @@ func TestAckListSkipsFlushWhenEmpty(t *testing.T) {
 // ACK 必须带上接收窗口余量。这条是回归守卫：漏填时它是 0，对端会算出
 // 「还能发 0 个段」，丢包时 ReceivingNext 卡住不动，重传也跟着发不出去，
 // 连接直接死锁——而单看这一侧的日志完全正常。
+//
+// 拆成多段时每一段都要带：对端按顺序处理一批段，最后一段说了算。只有
+// 第一段带的话，攒的 ACK 一多（超过一段的 128 个），对端拿到的就是 0，
+// 卡到下一次心跳才恢复；大传输尾部卡满 readyToCloseTimeout，数据被截断。
 func TestAckCarriesReceivingWindow(t *testing.T) {
 	w := &ackWriter{}
 	l := NewAckList(w, 1350)
-	l.Add(0, 100)
-	l.Flush(200, 100, 7, 1, 512)
+	for i := uint32(0); i < 300; i++ {
+		l.Add(i, 100)
+	}
+	l.Flush(200, 100, 7, 300, 512)
 
-	if len(w.segs) != 1 {
-		t.Fatalf("发出了 %d 个段，期望 1 个", len(w.segs))
+	if len(w.segs) != 3 {
+		t.Fatalf("发出了 %d 个段，期望 3 个（128+128+44）", len(w.segs))
 	}
-	ack := w.segs[0]
-	if ack.ReceivingWindow != 512 {
-		t.Errorf("ReceivingWindow = %d，期望 512", ack.ReceivingWindow)
-	}
-	if ack.ReceivingNext != 1 {
-		t.Errorf("ReceivingNext = %d，期望 1", ack.ReceivingNext)
+	for i, ack := range w.segs {
+		if ack.ReceivingWindow != 512 {
+			t.Errorf("第 %d 段 ReceivingWindow = %d，期望 512", i, ack.ReceivingWindow)
+		}
+		if ack.ReceivingNext != 300 {
+			t.Errorf("第 %d 段 ReceivingNext = %d，期望 300", i, ack.ReceivingNext)
+		}
 	}
 }
 
