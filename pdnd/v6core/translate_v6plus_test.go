@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,18 +225,12 @@ func TestTranslateV6PlusVLESSGRPCAndXHTTP(t *testing.T) {
 	}
 }
 
-// TestV6PlusLiveKernelBoot 当提供新版 rn_server_bin（V6_LIVE_NEW_BIN 或 /tmp/v6-kern-final-provenance/app/rattle-server-core）时，
-// 真实启动全部 5 种新增协议/传输并确认端口就绪、用户热更与零孤儿退出。
+// TestV6PlusLiveKernelBoot 当提供新版 rn_server_bin（PANDORA_V6_TEST_BIN）时，
+// 真实启动全部新增协议/传输并确认端口就绪、用户热更与零孤儿退出。
 func TestV6PlusLiveKernelBoot(t *testing.T) {
-	bin := os.Getenv("V6_LIVE_NEW_BIN")
+	bin := strings.TrimSpace(os.Getenv("PANDORA_V6_TEST_BIN"))
 	if bin == "" {
-		const cand = "/tmp/v6-kern-final-provenance/app/rattle-server-core"
-		if fi, err := os.Stat(cand); err == nil && fi.Mode().IsRegular() {
-			bin = cand
-		}
-	}
-	if bin == "" {
-		t.Skip("no new ab0c5fd rn_server_bin provided")
+		t.Skip("未设置 PANDORA_V6_TEST_BIN，跳过真核测试")
 	}
 	certPEM, keyPEM := v6PlusTestSelfCert(t)
 	privKey := hex.EncodeToString([]byte{

@@ -11,8 +11,30 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
-// ExpectedABIVersion 是 V6 Layer 0 约定的 --abi-version 十六进制版本号。
+// ExpectedABIVersion 是 V6 Layer 0 约定的二进制 --abi-version 十六进制版本号。
 const ExpectedABIVersion = "0x00010000"
+
+// ExpectedManifestABIVersion 是发布清单（manifest.json / pdnd-manifest.json）中
+// v6_core.abi_version 的缺省标识，必须与 pdnd/release/build.sh 的 V6_ABI_VERSION 缺省值一致。
+const ExpectedManifestABIVersion = "v6-abi-1"
+
+// manifestABIToBinaryABI 定义清单 ABI 标识到内核二进制 --abi-version 的权威映射。
+var manifestABIToBinaryABI = map[string]string{
+	ExpectedManifestABIVersion: ExpectedABIVersion,
+}
+
+// ValidateManifestABI 校验清单中的 v6_core.abi_version 标识，并返回对应的二进制 --abi-version。
+// 空值、带空白字符或未知标识一律拒收，避免发布端与运行端静默漂移。
+func ValidateManifestABI(manifestABI string) (string, error) {
+	if manifestABI == "" {
+		return "", fmt.Errorf("v6core: manifest abi_version 为空（期望 %q）", ExpectedManifestABIVersion)
+	}
+	binaryABI, ok := manifestABIToBinaryABI[manifestABI]
+	if !ok {
+		return "", fmt.Errorf("v6core: 不支持的 manifest abi_version %q（期望 %q）", manifestABI, ExpectedManifestABIVersion)
+	}
+	return binaryABI, nil
+}
 
 // UsersProto 标识写入 --users-file 时的协议凭据格式。
 type UsersProto string

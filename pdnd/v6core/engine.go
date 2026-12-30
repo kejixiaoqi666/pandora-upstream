@@ -268,8 +268,12 @@ func ProbeBinaryABI(ctx context.Context, bin string) error {
 			text = value
 		}
 	}
-	if text != ExpectedABIVersion {
-		return fmt.Errorf("v6core ABI mismatch: got %q, want %s", text, ExpectedABIVersion)
+	wantABI, err := ValidateManifestABI(ExpectedManifestABIVersion)
+	if err != nil {
+		return err
+	}
+	if text != wantABI {
+		return fmt.Errorf("v6core ABI mismatch: got %q, want %s", text, wantABI)
 	}
 	return nil
 }

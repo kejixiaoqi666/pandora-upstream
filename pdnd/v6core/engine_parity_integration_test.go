@@ -51,8 +51,8 @@ func TestRoutingHashChanges(t *testing.T) {
 
 // 只在隔离的回环测试中允许访问本地回显服务，所有参数和文件仍由 Engine 生成。
 func TestParityLive(t *testing.T) {
-	if os.Getenv("PANDORA_V6_TEST_BIN") == "" {
-		t.Skip("PANDORA_V6_TEST_BIN 未设置")
+	if strings.TrimSpace(os.Getenv("PANDORA_V6_TEST_BIN")) == "" {
+		t.Skip("未设置 PANDORA_V6_TEST_BIN，跳过真核测试")
 	}
 	wrapper := filepath.Join(t.TempDir(), "loopback")
 	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nexec \"$PANDORA_V6_TEST_BIN\" --allow-private \"$@\"\n"), 0700); err != nil {
