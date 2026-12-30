@@ -144,6 +144,10 @@ type p6Store interface {
 	CountUnread(ctx context.Context, userID uuid.UUID) (int64, error)
 	// MarkInboxRead 把本人的一条未读站内信标为已读；不存在、不属于本人或已读都不算错。
 	MarkInboxRead(ctx context.Context, userID, id uuid.UUID) error
+	// UnreadInboxIDsByTarget 返回本人这个模板、点开去 target 那一页的未读站内信 id。
+	UnreadInboxIDsByTarget(ctx context.Context, userID uuid.UUID, code, target string) ([]uuid.UUID, error)
+	// MarkInboxReadIDs 把本人这几条未读站内信标为已读，返回行数；不属于本人或已读的不动。
+	MarkInboxReadIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (int64, error)
 	// MarkAllInboxRead 把本人全部未读站内信标为已读，返回行数。
 	MarkAllInboxRead(ctx context.Context, userID uuid.UUID) (int64, error)
 	// PurgeInbox 删 created_at < before 的站内信，每次至多 batch 行。

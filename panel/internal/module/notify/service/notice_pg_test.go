@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/google/uuid"
 )
 
@@ -265,6 +267,71 @@ func TestInboxReadAndList(t *testing.T) {
 	if unread5 != 0 {
 		t.Fatalf("all read %d", unread5)
 	}
+}
+
+// TestTicketRepliesReadOnSeenPG：「工单有新回复」站内信记 target 指向那张工单；提单人看过这张工单后，
+// 只把本人指向它的那几条标已读（别的工单、别的模板、别人的不动），标了才给本人推 notifications.changed。
+// 要看提交后的推送，这条用不带事务的 ctx 真提交，按自己建的用户 id 断言。
+func TestTicketRepliesReadOnSeenPG(t *testing.T) {
+	e := newPG(t)
+	e.ctx = context.Background()
+	dir, _, _ := e.usePorts()
+	uid := e.insertTestUser(t, dir)
+	other := e.insertTestUser(t, dir)
+	ticketA, ticketB := uuid.New(), uuid.New()
+	for _, n := range []struct{ user, ticket uuid.UUID }{{uid, ticketA}, {uid, ticketA}, {uid, ticketB}, {other, ticketA}} {
+		if err := e.svc.NotifyTicketReplied(e.ctx, n.user, n.ticket, uuid.New(), "连不上"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.svc.NotifyUser(e.ctx, uid, TemplateOrderPaid,
+		map[string]string{"order_no": "o", "plan": "p", "expires_at": "e"}, "seen:paid:"+uid.String()); err != nil {
+		t.Fatal(err)
+	}
+	list, unread, err := e.svc.Inbox(e.ctx, uid, false, 10)
+	if err != nil || unread != 4 {
+		t.Fatalf("unread %d err %v", unread, err)
+	}
+	wantA := "/tickets/" + ticketA.String()
+	targets := 0
+	for _, it := range list {
+		if it.Code == TemplateTicketReplied && it.Target != nil && *it.Target == wantA {
+			targets++
+		}
+	}
+	if targets != 2 {
+		t.Fatalf("指向工单 A 的站内信应有 2 条，得 %d：%+v", targets, list)
+	}
+
+	pub, spy := newRTSpy(t, realtime.ChannelUser(uid), realtime.ChannelUser(other))
+	e.svc.UseRealtime(pub)
+	ids, err := e.svc.UnreadTicketReplies(e.ctx, uid, ticketA)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("本人指向工单 A 的未读应取到 2 条，得 %d %v", len(ids), err)
+	}
+	// 取完快照、标已读之前客服又回了一条：用户这次没看到它，不能跟着标掉
+	if err := e.svc.NotifyTicketReplied(e.ctx, uid, ticketA, uuid.New(), "连不上"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.MarkTicketRepliesRead(e.ctx, uid, ids); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, _ := e.svc.Inbox(e.ctx, uid, false, 10); n != 3 {
+		t.Fatalf("看过工单 A 后本人应剩 3 条未读（中途到的新回复、工单 B 与支付成功），得 %d", n)
+	}
+	if _, n, _ := e.svc.Inbox(e.ctx, other, false, 10); n != 1 {
+		t.Fatalf("别人的不能被标已读，得 %d", n)
+	}
+	spy.expect(t, realtime.ChannelUser(uid), realtime.TopicNotifications, nil)
+
+	// 同一批再标一次没有可标的：不推；别人的 id 也标不动
+	if err := e.svc.MarkTicketRepliesRead(e.ctx, other, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.MarkTicketRepliesRead(e.ctx, uid, ids); err != nil {
+		t.Fatal(err)
+	}
+	spy.expectNone(t, 300*time.Millisecond)
 }
 
 func TestPreferencesCatalog(t *testing.T) {

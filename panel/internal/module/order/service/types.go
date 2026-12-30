@@ -554,6 +554,9 @@ type MyOrderDetail struct {
 	// SurchargeKept 是套餐归档转余额（cancel_reason=plan_archived）时扣下不退的支付手续费合计；
 	// 其余订单为 0。用户端据此决定写「付的钱已转入」还是「应付金额已转入（手续费不退）」。
 	SurchargeKept decimal.Decimal
+	// Change 只有换套餐单有：原订阅抵掉的钱（订单行上的 proration_credit_amount）与履约时退进余额的差额，
+	// 与建单响应同一个算法（planChangeRefund，履约记 plan_change_refund 分录用的也是它）；其余种类为 nil。
+	Change *ChangeAmounts
 }
 
 // AdminOrderView 是后台订单列表的一行。

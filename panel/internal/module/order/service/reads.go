@@ -298,6 +298,12 @@ func (s *Service) MyOrder(ctx context.Context, id uuid.UUID) (MyOrderDetail, err
 	for _, it := range e.items[o.ID] {
 		out.Items = append(out.Items, toItem(it))
 	}
+	if o.Kind == KindUpgrade {
+		out.Change = &ChangeAmounts{
+			ProrationCredit: o.ProrationCreditAmount,
+			BalanceRefund:   planChangeRefund(o.ProrationCreditAmount, o.SubtotalAmount, o.DiscountAmount),
+		}
+	}
 	hist, err := s.payments.OrderHistory(ctx, o.ID)
 	if err != nil {
 		return MyOrderDetail{}, err

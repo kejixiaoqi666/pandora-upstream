@@ -611,6 +611,9 @@ type myOrderDetailBody struct {
 	Payments              []myOrderPaymentResponse `json:"payments"`
 	// SurchargeKept 是套餐归档转余额时扣下不退的支付手续费（分），其余订单为 0
 	SurchargeKept int64 `json:"surcharge_kept"`
+	// 换套餐单另有这两项（与建单响应同名同义）：原套餐抵掉的钱、履约时多出的退回余额（分）；其余种类不出现
+	ProrationCredit *int64 `json:"proration_credit,omitempty"`
+	BalanceRefund   *int64 `json:"balance_refund,omitempty"`
 }
 
 // myOrderDetailResponse 是 GET /orders/:id。
@@ -671,6 +674,10 @@ func myOrderDetailFrom(d service.MyOrderDetail) (myOrderDetailResponse, error) {
 		Items:                 make([]myOrderItemResponse, 0, len(d.Items)),
 		Payments:              make([]myOrderPaymentResponse, 0, len(d.Payments)),
 		SurchargeKept:         cc.of(d.SurchargeKept),
+	}
+	if d.Change != nil {
+		credit, refund := cc.of(d.Change.ProrationCredit), cc.of(d.Change.BalanceRefund)
+		body.ProrationCredit, body.BalanceRefund = &credit, &refund
 	}
 	for _, it := range d.Items {
 		body.Items = append(body.Items, myOrderItemResponse{

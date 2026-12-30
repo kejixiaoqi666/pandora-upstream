@@ -226,19 +226,9 @@ func (a supportPlans) ActivePlanNames(ctx context.Context, userIDs []uuid.UUID) 
 	return out, nil
 }
 
-// supportReplyNotifier 让 support 经 notify 给提单人写「工单有新回复」；去重键按回复 id，同一条回复只通知一次。
-type supportReplyNotifier struct{ n *notifysvc.Service }
-
-// TicketReplied 在调用方事务里写通知。
-func (a supportReplyNotifier) TicketReplied(ctx context.Context, n supportsvc.ReplyNotice) error {
-	return a.n.NotifyUser(ctx, n.UserID, notifysvc.TemplateTicketReplied,
-		map[string]string{"subject": n.Subject}, "ticket-replied:"+n.MessageID.String())
-}
-
 var (
-	_ supportsvc.Orders        = supportOrders{}
-	_ supportsvc.PlanNames     = supportPlans{}
-	_ supportsvc.ReplyNotifier = supportReplyNotifier{}
+	_ supportsvc.Orders    = supportOrders{}
+	_ supportsvc.PlanNames = supportPlans{}
 )
 
 // subLinkNotifier 让 subscription 在后台换链接的事务里经 notify 给属主写「链接已更换」（模板 subscription.link_rotated）。

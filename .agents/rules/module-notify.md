@@ -5,6 +5,7 @@ globs:
 
 # 通知、公告与 Telegram
 
+- 站内信已读有两条路：用户在消息页点开或全部已读；support 在用户看过工单时按指向的工单页标已读（`RepliesSeen`，只标本人、只标那张工单的回复），标了才给本人推 `notifications.changed`，用户端未读数与消息页按它刷新。
 - 「决定要发」与「实际送出」分两步，中间隔着投递表：业务事务里只写一行 queued 投递（`SendToAddress`、`NotifyUser`），提交后入队 `notify:dispatch`；派发失败按退避重试（1、2、4…分钟，封顶 32 分钟）。业务路径不要直接调 SMTP 或 Telegram，发信故障不能让业务回滚。
 - 补派用固定 TaskID（`kickTaskID`）：已在排队或运行就不再入队，另有每 30 秒的周期派发兜底；入队失败只记日志。
 - 派发认领 `ClaimDeliveries`（`panel/internal/module/notify/repo/deliveries.go`）用 `FOR UPDATE SKIP LOCKED` 把 `next_retry_at` 推到租约之后、`attempts` 加 1：认领即算一次尝试，处理中途崩溃的行也会走到上限，由 `FailExhausted` 收尾。

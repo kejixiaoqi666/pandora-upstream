@@ -5,12 +5,14 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/support/model"
 	"github.com/aegispanel/aegis/internal/module/support/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
@@ -187,6 +189,9 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 	if !ok {
 		return TicketDetail{}, ErrTicketNotFound
 	}
+	// 先记下此刻未读的「工单有新回复」，再读回复：这些站内信对应的回复都已提交，下面一定读得到；
+	// 读完之后才到的回复这次没给用户看，它的站内信不在快照里，最后不会被标掉。取不到只记日志，这次不标
+	seen := s.unseenReplies(ctx, uid, id)
 	ms, err := s.repo.Messages(ctx, id)
 	if err != nil {
 		return TicketDetail{}, err
@@ -219,7 +224,27 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 		}
 	}
 
+	// 看过了就把读回复前记下的那几条站内信标已读（消息页、侧栏未读数随之减少）；
+	// 标不上只记日志，不挡用户看工单，消息页里还能手动点开或全部已读
+	if len(seen) > 0 {
+		if err := s.notifier.RepliesSeen(ctx, uid, seen); err != nil {
+			plog.From(ctx).Warn("support: 工单回复站内信标已读失败", zap.String("ticket_id", id.String()), zap.Error(err))
+		}
+	}
 	return detail, nil
+}
+
+// unseenReplies 取本人指向这张工单的未读「工单有新回复」站内信 id；没接 notify 或取不到时返回空（只记日志）。
+func (s *Service) unseenReplies(ctx context.Context, uid, ticketID uuid.UUID) []uuid.UUID {
+	if s.notifier == nil {
+		return nil
+	}
+	ids, err := s.notifier.UnseenReplies(ctx, uid, ticketID)
+	if err != nil {
+		plog.From(ctx).Warn("support: 读工单回复站内信失败", zap.String("ticket_id", ticketID.String()), zap.Error(err))
+		return nil
+	}
+	return ids
 }
 
 // UserReply 用户端追加回复。attachmentIDs 是传在这张工单上、还没发出的图片；带图时正文可以为空。

@@ -5,6 +5,7 @@ globs:
 
 # 工单（support）
 
+- 用户打开自己的工单详情时，经 `ReplyNotifier` 的 `RepliesSeen` 让 notify 把本人指向这张工单的「工单有新回复」站内信标已读（站内信写入时记下 `/tickets/<id>`；这之前写入的没有指向，对不上），真标了才推 `notifications.changed`；标已读失败只记警告，不挡看工单。
 - 内部备注对用户不可见：用户端的读取路径一律在 SQL 里带 `internal_note = false`，不在 Go 里过滤；用户端里客服的作者名一律为 null，只给用户自己的显示名。
 - 内部备注不改工单：不算首次响应、不改状态、不通知提单人，否则写条备注就能停掉 SLA 计时（`AgentReply`）。
 - 状态六种（`StatusOpen`、`StatusPendingUser`、`StatusPendingAgent`、`StatusEscalated`、`StatusResolved`、`StatusClosed`）。转换走 `panel/internal/module/support/service/rules.go` 的转换表 `CanTransition`，写库带 `WHERE status = 旧状态`。

@@ -131,8 +131,12 @@ type SourceIPs interface {
 // ReplyNotifier 由 notify 实现：客服公开回复后，在回复的同一事务里给提单人排一条「工单有新回复」通知
 // （模板 ticket.replied，变量 subject；去重键 "ticket-replied:" + MessageID），提交后由 notify 自己催派发。
 // 返回错误时回复一起回滚。
+// 提单人打开自己的工单详情时：读回复之前先 UnseenReplies 取指向这张工单的未读「工单有新回复」站内信，
+// 详情组好后 RepliesSeen 只把这几条标已读（notify 标了才推 notifications.changed）；中间才到的回复不受影响。
 type ReplyNotifier interface {
 	TicketReplied(ctx context.Context, n ReplyNotice) error
+	UnseenReplies(ctx context.Context, userID, ticketID uuid.UUID) ([]uuid.UUID, error)
+	RepliesSeen(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) error
 }
 
 // ReplyNotice 是一条客服回复通知的内容。

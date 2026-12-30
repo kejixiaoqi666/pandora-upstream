@@ -30,6 +30,8 @@ const (
 	TopicAnnouncements = "announcements.changed"
 	TopicSwitches      = "switches.changed"
 	TopicAlerts        = "alerts.changed"
+	// TopicNotifications 是本人的站内信已读状态变了（看过工单时标掉了「工单有新回复」），只推本人频道
+	TopicNotifications = "notifications.changed"
 )
 
 // topicSessionRevoked 只在 Hub 与 SSE 循环之间用，不发给浏览器。

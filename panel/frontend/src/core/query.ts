@@ -19,6 +19,7 @@ export const REALTIME_TOPICS = [
   'ticket.updated',
   'switches.changed',
   'alerts.changed',
+  'notifications.changed',
 ] as const
 type RealtimeTopic = (typeof REALTIME_TOPICS)[number]
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/notify/model"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/google/uuid"
 )
 
@@ -58,6 +59,37 @@ func (s *Service) Inbox(ctx context.Context, userID uuid.UUID, onlyUnread bool, 
 // MarkInboxRead 把本人的一条站内信标为已读；不存在、不属于本人或已读都不算错。
 func (s *Service) MarkInboxRead(ctx context.Context, userID, id uuid.UUID) error {
 	return s.store.MarkInboxRead(ctx, userID, id)
+}
+
+// ticketTarget 是「工单有新回复」站内信点开去的用户端页面：那张工单的详情（前端 hash 路由 #/tickets/<id>）。
+// 看过工单时按它找回指向这张工单的站内信标已读，所以写与读共用这一处。
+func ticketTarget(ticketID uuid.UUID) string { return "/tickets/" + ticketID.String() }
+
+// NotifyTicketReplied 给提单人写「工单有新回复」（模板 ticket.replied，变量 subject）：在调用方事务里执行，
+// 去重键 "ticket-replied:" + 回复 id（同一条回复只通知一次）；站内信记 target 指向这张工单。
+func (s *Service) NotifyTicketReplied(ctx context.Context, userID, ticketID, messageID uuid.UUID, subject string) error {
+	return s.notifyUser(ctx, userID, TemplateTicketReplied, map[string]string{"subject": subject},
+		"ticket-replied:"+messageID.String(), ticketTarget(ticketID))
+}
+
+// UnreadTicketReplies 返回本人指向这张工单的未读「工单有新回复」站内信 id。
+// 看工单时要在读回复之前取：之后才到的回复用户这次没看到，它的站内信不能跟着标已读。
+// 只认带 target 的站内信：记 target 之前写的那些对不上是哪张工单，仍要在消息页点开或全部已读。
+func (s *Service) UnreadTicketReplies(ctx context.Context, userID, ticketID uuid.UUID) ([]uuid.UUID, error) {
+	return s.store.UnreadInboxIDsByTarget(ctx, userID, TemplateTicketReplied, ticketTarget(ticketID))
+}
+
+// MarkTicketRepliesRead 用户看过自己的工单后，把先前 UnreadTicketReplies 取到的那几条标已读；
+// 真标了才在提交后给本人推 notifications.changed，外框未读数与消息页据此重拉。
+func (s *Service) MarkTicketRepliesRead(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) error {
+	n, err := s.store.MarkInboxReadIDs(ctx, userID, ids)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		s.rt.Notify(ctx, realtime.TopicNotifications, nil, realtime.ChannelUser(userID))
+	}
+	return nil
 }
 
 // MarkAllInboxRead 把本人全部未读站内信标为已读。

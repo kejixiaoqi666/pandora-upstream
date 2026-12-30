@@ -242,6 +242,11 @@ func (s *Service) writeNotice(ctx context.Context, env noticeEnv, userID uuid.UU
 // NotifyUser 给用户发一件事的通知（别的模块用，如 support 工单回复）。在调用方事务里执行（s.tx.Do 加入），
 // dedupeKey 必填（同一件事只通知一次）；code 必须在登记表里，否则返回内部错误。
 func (s *Service) NotifyUser(ctx context.Context, userID uuid.UUID, code string, vars map[string]string, dedupeKey string) error {
+	return s.notifyUser(ctx, userID, code, vars, dedupeKey, "")
+}
+
+// notifyUser 是 NotifyUser 的实现；target 非空时记进站内信（点开去的用户端页面）。
+func (s *Service) notifyUser(ctx context.Context, userID uuid.UUID, code string, vars map[string]string, dedupeKey, target string) error {
 	if s.dir == nil {
 		return errs.Wrap(errs.Internal, fmt.Errorf("notify: Directory 未装配"))
 	}
@@ -255,7 +260,7 @@ func (s *Service) NotifyUser(ctx context.Context, userID uuid.UUID, code string,
 			return err
 		}
 		c := contacts[userID]
-		_, err = s.writeNotice(ctx, env, userID, c, code, vars, dedupeKey, "")
+		_, err = s.writeNotice(ctx, env, userID, c, code, vars, dedupeKey, target)
 		return err
 	})
 }

@@ -105,10 +105,27 @@ func (f *fakePlans) ActivePlanNames(_ context.Context, userIDs []uuid.UUID) (map
 	return out, nil
 }
 
-// fakeNotifier 记录客服公开回复通知。
+// fakeNotifier 记录客服公开回复通知与「提单人看过了」；unseen 是按（人, 工单）给出的未读站内信 id。
 type fakeNotifier struct {
 	notices []ReplyNotice
+	unseen  map[ReplySeen][]uuid.UUID
+	seen    []ReplySeen
+	marked  [][]uuid.UUID
 	err     error
+}
+
+// ReplySeen 是一次 UnseenReplies 调用的（人, 工单）。
+type ReplySeen struct{ UserID, TicketID uuid.UUID }
+
+func (f *fakeNotifier) UnseenReplies(_ context.Context, userID, ticketID uuid.UUID) ([]uuid.UUID, error) {
+	k := ReplySeen{UserID: userID, TicketID: ticketID}
+	f.seen = append(f.seen, k)
+	return f.unseen[k], nil
+}
+
+func (f *fakeNotifier) RepliesSeen(_ context.Context, _ uuid.UUID, ids []uuid.UUID) error {
+	f.marked = append(f.marked, ids)
+	return nil
 }
 
 func (f *fakeNotifier) TicketReplied(_ context.Context, n ReplyNotice) error {

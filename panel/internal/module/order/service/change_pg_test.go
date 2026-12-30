@@ -202,6 +202,16 @@ func TestPlanChangeDowngradeRefundsBalance(t *testing.T) {
 		t.Fatalf("plan_change_refund %d 笔", n)
 	}
 	mustEq(t, "换后余额", e.balanceOf(t, ctx, user), dec("50"))
+	// 用户端订单详情要带出这一单抵掉的与退回余额的钱（订单记录里能找到那 50 元），与账本那笔 plan_change_refund 同数
+	d, err := e.svc.MyOrder(asUser(ctx, user), c.OrderID)
+	if err != nil {
+		t.Fatalf("订单详情: %v", err)
+	}
+	if d.Change == nil {
+		t.Fatal("换套餐单的详情缺 Change")
+	}
+	mustEq(t, "详情 ProrationCredit", d.Change.ProrationCredit, dec("80"))
+	mustEq(t, "详情 BalanceRefund", d.Change.BalanceRefund, dec("50"))
 	e.assertNoDrift(t, ctx)
 }
 

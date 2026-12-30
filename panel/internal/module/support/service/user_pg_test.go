@@ -174,6 +174,21 @@ func TestMyTicketsIsolation(t *testing.T) {
 	}
 	_, err = e.svc.MyTicket(asUser(ctx, u2), tk.ID)
 	mustCode(t, err, errs.NotFound)
+	if len(e.notifier.seen) != 0 {
+		t.Fatalf("看不到的工单不该标已读: %+v", e.notifier.seen)
+	}
+	// 提单人看过自己的工单：先取本人这张工单的未读站内信，看完只把取到的那几条交给 notify 标已读
+	note := uuid.New()
+	e.notifier.unseen = map[ReplySeen][]uuid.UUID{{UserID: u1, TicketID: tk.ID}: {note}}
+	if _, err := e.svc.MyTicket(asUser(ctx, u1), tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.notifier.seen) != 1 || e.notifier.seen[0] != (ReplySeen{UserID: u1, TicketID: tk.ID}) {
+		t.Fatalf("看工单应按本人与这张工单取一次未读: %+v", e.notifier.seen)
+	}
+	if len(e.notifier.marked) != 1 || len(e.notifier.marked[0]) != 1 || e.notifier.marked[0][0] != note {
+		t.Fatalf("只该标看之前取到的那条: %+v", e.notifier.marked)
+	}
 }
 
 func TestCustomerAuthorNames(t *testing.T) {
