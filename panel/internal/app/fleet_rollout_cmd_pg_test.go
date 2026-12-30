@@ -41,7 +41,7 @@ func TestOpsSocketRolloutPath(t *testing.T) {
 	reset()
 	t.Cleanup(reset)
 	srvID := uuid.Must(uuid.NewV7())
-	name := "rollout-srv-" + randHex(4)
+	name := "rollout-srv-" + randHex(12)
 	s.exec(`INSERT INTO servers (id, name, hostname, status) VALUES (?, ?, 'rollout.test', 'ready')`, srvID, name)
 	s.exec(`INSERT INTO server_instances (id, server_id) VALUES (?, ?)`, srvID, srvID)
 

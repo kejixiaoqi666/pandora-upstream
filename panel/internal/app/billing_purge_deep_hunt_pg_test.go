@@ -79,12 +79,12 @@ func (s *stack) nodeProductForSale(unitCents int64) (nodeID, prodID, priceID uui
 	srvID := uuid.Must(uuid.NewV7())
 	nodeID = uuid.Must(uuid.NewV7())
 	s.exec(`INSERT INTO servers (id, name, hostname, status, last_heartbeat_at) VALUES (?, ?, 'np-live.test', 'ready', now())`,
-		srvID, "np-srv-"+randHex(4))
+		srvID, "np-srv-"+randHex(12))
 	s.exec(`INSERT INTO nodes (id, name, display_name, server_id, serving_status, node_type, server_host, server_port, listen_l4, protocol_schema_version, protocol_config)
 		VALUES (?, ?, '独享测试节点', ?, 'active', 'vless', 'np-live.test', 24102, 'tcp', 1, '{}'::jsonb)`,
-		nodeID, "np-node-"+randHex(4), srvID)
+		nodeID, "np-node-"+randHex(12), srvID)
 	s.scan(`INSERT INTO node_products (node_id, name, status) VALUES (?, '独立节点商品-'||?, 'active') RETURNING id`,
-		[]any{nodeID, randHex(4)}, &prodID)
+		[]any{nodeID, randHex(12)}, &prodID)
 	s.scan(`INSERT INTO node_product_prices (product_id, billing_interval, interval_count, unit_amount) VALUES (?, 'month', 1, ?) RETURNING id`,
 		[]any{prodID, money.FromCents(unitCents)}, &priceID)
 	return nodeID, prodID, priceID

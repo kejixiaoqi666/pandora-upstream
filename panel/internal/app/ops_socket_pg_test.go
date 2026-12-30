@@ -57,7 +57,7 @@ func TestOpsSocketFleetPath(t *testing.T) {
 	s := newStack(t)
 	sock := serveOnSocket(t, s.ops)
 	srvID := uuid.Must(uuid.NewV7())
-	name := "ops-srv-" + randHex(4)
+	name := "ops-srv-" + randHex(12)
 	s.exec(`INSERT INTO servers (id, name, hostname, status) VALUES (?, ?, 'ops.test', 'ready')`, srvID, name)
 
 	// 服务器列表：没连着的服务器看得见，不能升

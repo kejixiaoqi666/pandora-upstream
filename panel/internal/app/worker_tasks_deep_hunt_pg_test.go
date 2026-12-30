@@ -51,12 +51,12 @@ func (s *stack) planWithServingNode(unitCents int64) (planID, priceID uuid.UUID)
 	poolID := uuid.Must(uuid.NewV7())
 	srvID := uuid.Must(uuid.NewV7())
 	nodeID := uuid.Must(uuid.NewV7())
-	s.exec(`INSERT INTO node_pools (id, code, name) VALUES (?, ?, '测试池')`, poolID, "wk-pool-"+randHex(4))
+	s.exec(`INSERT INTO node_pools (id, code, name) VALUES (?, ?, '测试池')`, poolID, "wk-pool-"+randHex(12))
 	s.exec(`INSERT INTO servers (id, name, hostname, status, last_heartbeat_at) VALUES (?, ?, 'wk-live.test', 'ready', now())`,
-		srvID, "wk-live-srv-"+randHex(4))
+		srvID, "wk-live-srv-"+randHex(12))
 	s.exec(`INSERT INTO nodes (id, name, display_name, server_id, serving_status, node_type, server_host, server_port, listen_l4, protocol_schema_version, protocol_config)
 		VALUES (?, ?, '在线节点', ?, 'active', 'vless', 'wk-live.test', 24099, 'tcp', 1, '{}'::jsonb)`,
-		nodeID, "wk-live-node-"+randHex(4), srvID)
+		nodeID, "wk-live-node-"+randHex(12), srvID)
 	s.exec(`INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, nodeID, poolID)
 	s.exec(`INSERT INTO plan_node_pools (plan_id, pool_id) VALUES (?, ?)`, planID, poolID)
 	return planID, priceID

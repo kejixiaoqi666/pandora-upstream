@@ -33,7 +33,7 @@ func TestAuditReadsThroughStackPG(t *testing.T) {
 	a2, a2uid := makeSub(userA, nil)
 	b1, b1uid := makeSub(userB, nil)
 
-	name := "栈审计-" + randHex(4)
+	name := "栈审计-" + randHex(12)
 	ids, err := s.svc.access.EnsureAuditNames(ctx, []string{name})
 	if err != nil {
 		t.Fatal(err)
