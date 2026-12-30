@@ -17,17 +17,17 @@ spawner 为每个新开的 PR 开一个线程，这个线程以 xiaobai 的身�
 
 外部 PR 的自动开线程不限作者（12-11 起），所以 dependabot 的 PR 在 `xiaobai/pandora-pr` 里也会开一个线程。那里的线程什么都不做，回一句「dependabot 的 PR 由开发项目的线程接」就停下；下面的做法只在开发项目 `xiaobai/pandora` 里由 dependabot 专用的自动开线程接。
 
-照 deps-upgrade skill 第 8 节：PR 只当「哪个模块升到哪个版本」的通知，在自己的工作分支（如 `chore/deps-<依赖短名>`）上照第 4 节重做升级，照第 3 节先跑基线再跑新版本，`vulncheck.sh` 升级前后各扫一次。
+照 deps-upgrade skill 第 8 节：PR 只当「哪个模块升到哪个版本」的通知，在自己的工作分支（如 `chore/deps-<依赖短名>`）上重做升级。Go 照第 4 节重做、第 3 节先跑基线再跑新版本，`vulncheck.sh` 升级前后各扫一次；前端 npm（周二来，次版本与补丁并在一个 PR 里）照第 5 节重做和新旧对比。
 
 三条同时满足，才自己合进 `dev`：
 
-- 改动只有版本：go.mod、go.sum（pdnd 的连带 `tests/subscription-e2e/tools` 与 `pdnd/tests/perf/gate/tools` 的 tidy），Actions 的只有 `uses:` 那一行；不用改任何代码。
-- 第 3 节的测试新旧结果一致，`vulncheck.sh` 没有新增。
+- 改动只有版本：go.mod、go.sum（pdnd 的连带 `tests/subscription-e2e/tools` 与 `pdnd/tests/perf/gate/tools` 的 tidy），Actions 的只有 `uses:` 那一行，npm 的只有 `panel/frontend/package.json` 与 `package-lock.json`；不用改任何代码。
+- 新旧结果一致：Go 是第 3 节的测试，`vulncheck.sh` 没有新增；npm 是第 5 节的 `make frontend-check` 与 `npm audit`，管界面样子的包截图比对没有差。
 - 不跨主版本（`0.x` 的次版本也算跨，如 0.8 → 0.9），也不是 deps-upgrade 第 9 节、`.agents/rules/pdnd-forks.md` 里登记要人工跟进或「不要顺手升」的依赖。
 
-满足时照第 8 节收尾：开自己的 PR 指向 `dev`，PR 上 CI 绿了照 verify skill「从工作分支到 dev」合进去并等 `dev` 这次推送的 CI，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。周一常常同时来好几个 dependabot PR，各自的线程都在改 go.sum：推 `dev` 被拒就 fetch、rebase，go.sum 冲突时重跑 `go mod tidy` 再测，不强推。
+满足时照第 8 节收尾：开自己的 PR 指向 `dev`，PR 上 CI 绿了照 verify skill「从工作分支到 dev」合进去并等 `dev` 这次推送的 CI，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。周一常常同时来好几个 dependabot PR，各自的线程都在改 go.sum：推 `dev` 被拒就 fetch、rebase，go.sum 冲突时重跑 `go mod tidy` 再测，package-lock.json 冲突时取 `dev` 的 lock 重跑 `npm install <包>@<版本> --save-exact` 再测，不强推。
 
-不满足时也不停下等人（12-12 定：零审批方向，查得清的自己做完）：要适配代码、跨主版本的，在工作分支上照第 4 节做完适配，第 3 节新旧结果一致、`vulncheck.sh` 没有新增，再调一次 oracle 工具审这次适配（reviewing-changes skill），没有致命问题就照上面收尾合进 `dev`。只有这两种停下、不合也不关 dependabot 的 PR：第 9 节、`.agents/rules/pdnd-forks.md` 登记要人工跟进或「不要顺手升」的依赖，和升级会改变对外行为、要定产品规则的（如协议默认值、客户端兼容范围）；最后的回复写清卡在哪、要 xiaobai 定什么。
+不满足时也不停下等人（12-12 定：零审批方向，查得清的自己做完）：要适配代码、跨主版本的，在工作分支上照第 4 节（npm 照第 5 节）做完适配，新旧结果照上面一致，再调一次 oracle 工具审这次适配（reviewing-changes skill），没有致命问题就照上面收尾合进 `dev`。只有这两种停下、不合也不关 dependabot 的 PR：第 9 节、`.agents/rules/pdnd-forks.md` 登记要人工跟进或「不要顺手升」的依赖，和升级会改变对外行为、要定产品规则的（如协议默认值、客户端兼容范围）；最后的回复写清卡在哪、要 xiaobai 定什么。
 
 ## 其他作者：外部贡献者的 PR
 

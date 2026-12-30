@@ -7,7 +7,7 @@ description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck、
 
 本 skill 管「改哪些地方、额外跑哪些测试」；常规本地检查和推送后等哪个结论照 verify skill，CI 红了用 ci-triage 分流。
 
-背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的 PR 与 `dev`、`main` 推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
+背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的 PR 与 `dev`、`main` 推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions、每周二开前端 npm 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
 
 ## 1. 扫漏洞
 
@@ -132,6 +132,7 @@ go test -count=1 -tags interop -run 'TestExternalXray|TestAnyTLSNativeClientTCPA
   - 先跑 `npm audit --omit=dev`，它只看进页面的运行时依赖，这一项必须为 0；
   - 再跑 `npm audit`：开发依赖只在构建机、CI 上运行，按严重度排期。10-09 的结果：运行时 0；开发依赖 1 个 high（source-map-js，经构建链进来）。
 - 升级：`npm install <包>@<版本> --save-exact` 改 package.json 与 lock，再 `npm ci` 确认 lock 能复现，lint、typecheck、test 照 verify，推送后等 CI（双入口构建、冒烟、Playwright）。
+- 新旧对比（和第 3 节一样先跑基线）：升级前后各跑一次 `make frontend-check` 和两条 `npm audit`，新版不许多出红项或漏洞。升的是管界面样子的包（tailwindcss、@tailwindcss/vite、@base-ui/react、motion、tw-animate-css、Hugeicons 两个包）时，再用冻结时钟（`PANDORA_MOCK_NOW`）在升级前后各截一套 `ui-shots.sh`，`ui-diff.sh` 比出有差的页面逐张看（run-pandora skill）；有差就算要适配。
 - 升 `@playwright/test` 时，CI 浏览器缓存的键会跟着变，第一次会慢。
 - `npm ci` 不要和 `go build`、`go test` 并发（见根 AGENTS.md「开发环境」）。
 
@@ -170,7 +171,7 @@ pdnd 里共有 6 处 fork。上游基点、导入时的差异和本仓库在基�
 ## 8. dependabot PR
 
 - 配置是默认分支 `main` 上的 `.github/dependabot.yml`：改它要等随 `dev` 合进 `main` 才生效。PR 指向 `dev`（`target-branch`）。
-- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：照第 4 节在工作分支上重做、第 3 节跑测试，开自己的 PR、PR 上 CI 绿后合进 `dev`，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
+- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：Go 照第 4 节在工作分支上重做、第 3 节跑测试，npm 照第 5 节重做和对比，开自己的 PR、PR 上 CI 绿后合进 `dev`，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
 - 处理每周这批 PR 时，顺手按第 9 节看一眼 dependabot 管不了的那几个。
 
 ## 9. 需要人工跟进的依赖

@@ -1,4 +1,4 @@
-# 依赖更新提醒：只开 Go 模块与 GitHub Actions，每周一次。PR 只当提醒，处理办法见 deps-upgrade skill 第 8 节。
+# 依赖更新提醒：Go 模块与 GitHub Actions 每周一，前端 npm 每周二。PR 只当提醒，处理办法见 deps-upgrade skill 第 8 节。
 # - 生效的是默认分支 main 上的这份；PR 指向长期开发分支 dev（target-branch）。
 # - Go 只登记 panel 与 pdnd 两个 module。tests/subscription-e2e/tools 经 replace 跟随 pdnd，不单独登记。
 # - golang.org/x 一族互相要求最低版本，单独升一个常常装不上，所以并成一组。
@@ -6,7 +6,14 @@
 #   第 9 节「需要人工跟进的依赖」，增减一项两边一起改。
 # - pdnd 内 fork 的目录不是模块依赖，dependabot 与 govulncheck 都看不到，上游出公告要人工合
 #   （.agents/rules/pdnd-forks.md）。
+# - npm：Pro 图标包走私有源，令牌是 Dependabot secret HUGEICONS_NPM_TOKEN（和 Actions 的同名 secret 分开存）。
+#   次版本与补丁并成一个 PR，免得几个线程同时改 package-lock.json；跨主版本的各开一个。
 version: 2
+registries:
+  hugeicons-pro:
+    type: npm-registry
+    url: https://npm.collectui.pro
+    token: ${{secrets.HUGEICONS_NPM_TOKEN}}
 updates:
   - package-ecosystem: gomod
     directory: /panel
@@ -42,6 +49,28 @@ updates:
       - dependency-name: github.com/sagernet/quic-go
       - dependency-name: github.com/apernet/quic-go
       - dependency-name: github.com/sagernet/sing-quic
+
+  - package-ecosystem: npm
+    directory: /panel/frontend
+    target-branch: dev
+    registries:
+      - hugeicons-pro
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    groups:
+      npm-minor-patch:
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: "chore(frontend-deps)"
+    ignore:
+      # typescript-eslint 8 的 peer 要求 <6.1.0（.agents/rules/frontend-build.md「依赖清单」）
+      - dependency-name: typescript
+        versions: [">= 6.1.0"]
 
   - package-ecosystem: github-actions
     directory: /
