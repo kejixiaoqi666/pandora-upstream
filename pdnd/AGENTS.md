@@ -1,5 +1,7 @@
 # pdnd 构建边界与能力矩阵
 
+这个目录的代码归 kejixiaoqi666 维护，xiaobai 名下的线程怎么对待它见根 `AGENTS.md`「职责划分」。
+
 ## 缺省 NativeCore，没有兼容层
 
 - 产品 2026-10-10 定：不支持第三方节点端。节点端缺省的数据面是 `kernel/` 的 NativeCore，没开 V6 时 `main.go` 直接起它；另有可选的 V6 外部内核，见下一节。没有构建标签切换，没有 `native_only` 之类的回落开关（留在配置里按未知字段报错）。兼容层（`core/multi`、`core/sing`、`core/xray`、`core/external`、`runtime_compat.go`）已于 10-14 删除，不再恢复。
@@ -8,10 +10,10 @@
 - `sing-vmess` 的生产用途限于 `pdnd/outbound` 的 VLESS、VMess 客户端，入站继续用 NativeCore。升级时对照 `.agents/rules/pdnd-forks.md` 里的 Vision 差异。
 - `core/` 只剩编排层抽象（`core.go`、转发、计数、限速）与 `core/mieru`：`kernel/mieru.go` 把它包成 NativeCore 适配器，出站经注入的 Transport 走 NativeCore 的 DataPlane（没注入时拒绝转发、报 `mieru.ErrNoTransport`，不直接拨号），失败经 `SetConnErrorHandler` 交给 OnConnError。
 
-## V6 外部内核（可选，归 kejixiaoqi666）
+## V6 外部内核（可选）
 
 - 命令行 `-v6-bin` 或环境变量 `PANDORA_V6_BIN`（命令行优先）指向外部的 `rn_server_bin` 时，`main.go` 改走 `runV6`：`v6core/` 把面板下发的配置翻译给这个子进程并把它起起来，数据面由它承担。两者都空时照常起 NativeCore。`rn_server_bin` 的源码不在本仓库。
-- 这部分由 kejixiaoqi666 维护：`v6core/`、`v6_mode.go`、`v6_mode_test.go`、`upgrade/v6_core.go`、`upgrade/v6_core_test.go`、`release/pandora-native-v6.conf.example`，以及 `main.go`、`release/build.sh`、`release/verify.sh`、`upgrade/` 里 `helper.go`、`helper_resume.go`、`helper_revert.go`、`agent.go`、`manifest.go` 的 V6 分支。别的线程不改这些文件和分支；发现问题不自己修，把现象和复现步骤写在结尾说明里，由 xiaobai 转给他。
+- V6 相关的代码在：`v6core/`、`v6_mode.go`、`v6_mode_test.go`、`upgrade/v6_core.go`、`upgrade/v6_core_test.go`、`release/pandora-native-v6.conf.example`，以及 `main.go`、`release/build.sh`、`release/verify.sh`、`upgrade/` 里 `helper.go`、`helper_resume.go`、`helper_revert.go`、`agent.go`、`manifest.go` 的 V6 分支。
 - 改到上面列出文件以外的 pdnd 代码时，不开 V6 的节点要守住三条：
   - 没设 `-v6-bin` 和 `PANDORA_V6_BIN` 时，行为和没有 V6 代码时一样。守卫：`v6_mode_test.go` 的 `TestResolveV6BinPrecedenceAndDropInTemplate/default_empty_uses_native_go`（只钉住两者都空时不选 V6）。
   - 不设 `V6_CORE_DIR` 时 `release/build.sh` 出的是 Go-only 发布物，清单里没有 `v6_core`。
