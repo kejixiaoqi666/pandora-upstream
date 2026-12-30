@@ -74,6 +74,8 @@ func computeBuiltinAssetsDigest() [32]byte {
 	addStrs(claudeProcessPatterns)
 	addStrs(ReservedGroupNames)
 	addStrs(singboxFieldOrder)
+	addStrs(applePushCIDRs)
+	addStr(applePushDomain)
 
 	if b, err := json.Marshal(protocolPrefixes); err == nil {
 		addStr(string(b))

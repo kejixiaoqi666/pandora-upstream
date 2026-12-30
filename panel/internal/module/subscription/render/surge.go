@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const defaultSurgeTemplate = `#!MANAGED-CONFIG {{subscribe_url}} interval=43200 strict=false
+var defaultSurgeTemplate = `#!MANAGED-CONFIG {{subscribe_url}} interval=43200 strict=false
 
 [General]
 loglevel = notify
@@ -31,7 +31,7 @@ test-timeout = 5
 
 [Rule]
 {{rules}}
-GEOIP,CN,DIRECT
+` + applePushTextRules("", true) + `GEOIP,CN,DIRECT
 FINAL,节点选择
 `
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const defaultSurfboardTemplate = `#!MANAGED-CONFIG {{subscribe_url}} interval=43200 strict=false
+var defaultSurfboardTemplate = `#!MANAGED-CONFIG {{subscribe_url}} interval=43200 strict=false
 
 [General]
 loglevel = notify
@@ -26,7 +26,7 @@ internet-test-url = http://www.gstatic.com/generate_204
 
 [Rule]
 {{rules}}
-GEOIP,CN,DIRECT
+` + applePushTextRules("", true) + `GEOIP,CN,DIRECT
 FINAL,节点选择
 `
 

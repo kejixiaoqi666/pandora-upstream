@@ -124,7 +124,7 @@ func TestSingboxTemplateCarriesTunDNSAndRoutes(t *testing.T) {
 	}
 	assertRoutes := func(doc singboxTemplateDoc, wantAction string, wantOutbound any) {
 		t.Helper()
-		want := []string{"sniff", "hijack-dns", "private", "download", "browser", "claude-domain", "claude-suffix", "claude-cidr", "antigravity-keyword", "antigravity-domain", "antigravity-wildcard", "cn"}
+		want := []string{"sniff", "hijack-dns", "private", "apple-push", "download", "browser", "claude-domain", "claude-suffix", "claude-cidr", "antigravity-keyword", "antigravity-domain", "antigravity-wildcard", "cn"}
 		var got []string
 		for _, r := range doc.Route.Rules {
 			claude := r["action"] == wantAction && r["outbound"] == wantOutbound
@@ -138,6 +138,8 @@ func TestSingboxTemplateCarriesTunDNSAndRoutes(t *testing.T) {
 				got = append(got, "hijack-dns")
 			case r["ip_is_private"] == true && r["outbound"] == "direct":
 				got = append(got, "private")
+			case r["outbound"] == "direct" && strings.Join(anyStrings(r["domain_suffix"]), ",") == "push.apple.com" && r["ip_cidr"] != nil:
+				got = append(got, "apple-push")
 			case r["outbound"] == "节点选择" && strings.Join(anyStrings(r["domain"]), ",") == "downloads.claude.ai":
 				got = append(got, "download")
 			case r["outbound"] == "节点选择" && r["process_path_regex"] != nil && strings.Join(anyStrings(r["domain_suffix"]), ",") == "claude.com":

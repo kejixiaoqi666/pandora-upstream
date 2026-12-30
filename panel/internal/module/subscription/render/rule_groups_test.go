@@ -56,12 +56,12 @@ func TestRuleGroupsOffWritesNothing(t *testing.T) {
 			}
 			switch f {
 			case FormatClashPremium, FormatStash:
-				if !strings.Contains(s, "\nrules:\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n") {
-					t.Fatalf("规则段应只剩国内直连与兜底：%s", s)
+				if !strings.Contains(s, "\nrules:\n"+applePushTextRules("  - ", true)+"  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n") {
+					t.Fatalf("规则段应只剩苹果推送直连、国内直连与兜底：%s", s)
 				}
 			case FormatSurfboard, FormatSurge:
-				if !strings.Contains(s, "\n[Rule]\nGEOIP,CN,DIRECT\n") {
-					t.Fatalf("规则段应只剩国内直连与兜底：%s", s)
+				if !strings.Contains(s, "\n[Rule]\n"+applePushTextRules("", true)+"GEOIP,CN,DIRECT\n") {
+					t.Fatalf("规则段应只剩苹果推送直连、国内直连与兜底：%s", s)
 				}
 			case FormatClash:
 				// 通用 AI 规则紧跟在内网、广告与 Copilot 规则（以及提前的 events.statsigapi.net）后面

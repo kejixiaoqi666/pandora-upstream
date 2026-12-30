@@ -735,6 +735,15 @@ rules:
   - DOMAIN-SUFFIX,cdn-apple.com,DIRECT
   - DOMAIN-SUFFIX,apple-cloudkit.com,DIRECT
   - DOMAIN-SUFFIX,apple-mapkit.com,DIRECT
+  - IP-CIDR,17.57.144.0/22,DIRECT,no-resolve
+  - IP-CIDR,17.188.20.0/23,DIRECT,no-resolve
+  - IP-CIDR,17.188.128.0/18,DIRECT,no-resolve
+  - IP-CIDR,17.249.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,17.252.0.0/16,DIRECT,no-resolve
+  - IP-CIDR6,2403:300:a42::/48,DIRECT,no-resolve
+  - IP-CIDR6,2403:300:a51::/48,DIRECT,no-resolve
+  - IP-CIDR6,2620:149:a44::/48,DIRECT,no-resolve
+  - IP-CIDR6,2a01:b740:a42::/48,DIRECT,no-resolve
   - DOMAIN-SUFFIX,microsoft.com,DIRECT
   - DOMAIN-SUFFIX,microsoftonline.com,DIRECT
   - DOMAIN-SUFFIX,office.com,DIRECT

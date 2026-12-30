@@ -8,7 +8,7 @@ package render
 //   - DNS 国内外分流：geosite-cn 的域名走国内 DoH 直连，其余走境外 DoH 经代理；
 //     节点地址本身用国内 DoH 解析（default_domain_resolver），不绕代理去解代理的地址；
 //   - 基础路由：先嗅探（TUN 只看得到 IP，按域名分流要先认出 SNI / Host）、劫持 DNS，
-//     私网直连、国内（geosite-cn / geoip-cn）直连，其余走「节点选择」；广告拦截可选（默认关）。
+//     私网与苹果推送（apple_push.go）直连、国内（geosite-cn / geoip-cn）直连，其余走「节点选择」；广告拦截可选（默认关）。
 // 规则集用远程 rule-set（二进制 .srs），地址前缀可配置（Options.Singbox），缺省是 SagerNet 公开发布的
 // sing-geosite / sing-geoip 的 rule-set 分支。
 //
@@ -155,6 +155,7 @@ func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, groupRul
 		{"action": "sniff"},
 		{"protocol": "dns", "action": "hijack-dns"},
 		{"ip_is_private": true, "action": "route", "outbound": "direct"},
+		singboxApplePushRule(), // 苹果推送直连（apple_push.go）
 	}
 	ruleSets := []map[string]any{}
 	routeRules = append(routeRules, groupRules...)
