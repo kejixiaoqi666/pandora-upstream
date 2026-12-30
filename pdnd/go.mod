@@ -10,7 +10,7 @@ require (
 	github.com/go-acme/lego/v5 v5.10.3
 	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/google/uuid v1.6.0
-	github.com/letsencrypt/pebble/v2 v2.10.1
+	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/refraction-networking/utls v1.8.3-0.20260301010127-aa6edf4b11af
 	github.com/sagernet/sing v0.8.14
 	github.com/sagernet/sing-quic v0.6.1
