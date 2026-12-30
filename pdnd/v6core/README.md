@@ -24,7 +24,8 @@
 | `pdnd/upgrade/manifest.go` | `abiVersionRegex` | `^[A-Za-z0-9._+-]{1,64}$` | 清单格式校验正则（允许未来演进） |
 
 - `v6core.ValidateManifestABI(manifestABI)` 将清单 `abi_version` 严格映射为对应的二进制 `--abi-version`；空值、含空白字符或未知标识一律拒收，禁止把十六进制串直接当作清单标识。
-- `pdnd/v6core/abi_test.go` 在测试阶段交叉校验三方一致性：`pdnd/release/build.sh` 缺省 `V6_ABI_VERSION`、`v6core.ExpectedManifestABIVersion`、`v6core.ExpectedABIVersion` 与 `pdnd/upgrade/manifest.go` 的 `abiVersionRegex`，防止发布端与运行端静默漂移。
+- `pdnd/release/build.sh` 在 `V6_CORE_DIR` 非空时同时执行格式正则与受支持白名单校验（当前仅放行 `v6-abi-1`），避免写出运行端无法接受的 `abi_version`。
+- `pdnd/v6core/abi_test.go` 当前覆盖三类校验：① `ValidateManifestABI` 对 `ExpectedManifestABIVersion` 的映射与异常值拒收；② `pdnd/release/build.sh` 的缺省 `V6_ABI_VERSION` 等于 `ExpectedManifestABIVersion`，且白名单 `case` 分支与 `manifestABIToBinaryABI` 键集合完全一致；③ `ExpectedABIVersion` 与 `manifestABIToBinaryABI` 全量映射项满足：键匹配 `pdnd/upgrade/manifest.go` 的 `abiVersionRegex`、值为 `0x` + 8 位十六进制格式、且与 `ValidateManifestABI` 返回一致（不直接验证远端发布产物本身）。
 - 未来升级 ABI 时，必须同时在 `rattle-native-stack`、`pdnd/release/build.sh`、`pdnd/v6core/types.go` 与对应测试中更新映射并保持向后兼容策略明确。
 
 ## 3. 版本与 SHA-256 核验流程

@@ -114,6 +114,13 @@ if [[ -n "${V6_CORE_DIR}" ]]; then
     echo "invalid V6_ABI_VERSION: ${V6_ABI_VERSION}" >&2
     exit 1
   fi
+  case "${V6_ABI_VERSION}" in
+    v6-abi-1) ;;
+    *)
+      echo "unsupported V6_ABI_VERSION: ${V6_ABI_VERSION} (expected: v6-abi-1)" >&2
+      exit 1
+      ;;
+  esac
   for arch in amd64 arm64; do
     v6_name="rn-server-linux-${arch}"
     v6_src="${V6_CORE_DIR}/${v6_name}"
