@@ -350,7 +350,7 @@ func main() {
 				Kernel       string                    `json:"kernel"`
 				Features     []string                  `json:"features"`
 				Capabilities []nativekernel.Capability `json:"capabilities"`
-			}{Kernel: "rattle-v6", Features: v6SessionFeatures(), Capabilities: caps}
+			}{Kernel: "rattle-v6", Features: v6SessionFeatures(nil), Capabilities: caps}
 		}
 		if err := enc.Encode(report); err != nil {
 			fmt.Fprintln(os.Stderr, "打印能力矩阵失败:", err)

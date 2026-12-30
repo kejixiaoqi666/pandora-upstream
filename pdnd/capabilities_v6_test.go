@@ -103,8 +103,8 @@ func TestCapabilitiesNativeAndV6Modes(t *testing.T) {
 		if got.Kernel != "rattle-v6" {
 			t.Fatalf("kernel=%q want %q", got.Kernel, "rattle-v6")
 		}
-		if !slices.Equal(got.Features, v6SessionFeatures()) {
-			t.Fatalf("features=%v want %v", got.Features, v6SessionFeatures())
+		if !slices.Equal(got.Features, v6SessionFeatures(nil)) {
+			t.Fatalf("features=%v want %v", got.Features, v6SessionFeatures(nil))
 		}
 		for _, unsupported := range []string{
 			panel.FeatureFrawMedia,
