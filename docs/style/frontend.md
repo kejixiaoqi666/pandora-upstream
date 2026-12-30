@@ -78,7 +78,7 @@
 
 ## 4. 样式
 
-**设计系统只有一份，这里不复述：** `.agents/rules/design-spec.md`（两端共用；各自独有的在 `design-spec-customer.md`、`design-spec-admin.md`，即第 9、10 节；分销商的订阅导入页与分站是蓝色一套，在 `design-spec-blue.md`）。xiaobai 12-24 定：字号、字重、间距、框、断点的规定连同守卫都删了，还管着的样式维度只有颜色。令牌四处同源、字体只用随包自带的文件见 `.agents/rules/frontend-ui-styles.md`；不许内联样式和运行时注入 `<style>`（CSP）见 `panel/frontend/AGENTS.md`。
+**设计系统只有一份，这里不复述：** `.agents/rules/design-spec.md`（两端共用；各自独有的在 `design-spec-customer.md`、`design-spec-admin.md`，即第 9、10 节；分销商的订阅导入页、分站与礼品卡兑换页是蓝色一套，在 `design-spec-blue.md`）。xiaobai 12-24 定：字号、字重、间距、框、断点的规定连同守卫都删了，还管着的样式维度只有颜色。令牌四处同源、字体只用随包自带的文件见 `.agents/rules/frontend-ui-styles.md`；不许内联样式和运行时注入 `<style>`（CSP）见 `panel/frontend/AGENTS.md`。
 
 **为什么颜色只用令牌。** 用户端主题只覆盖颜色令牌（`COLOR_TOKENS` 同时是主题的白名单），深色模式也是换一组令牌。页面里写死一个 `#fff`，深色模式和换主题就在那一处失效。Tailwind 的语义色（`bg-card`、`text-muted-foreground`…）桥到同一组令牌。字号、间距、圆角不进主题，免得换主题让排版走样。
 

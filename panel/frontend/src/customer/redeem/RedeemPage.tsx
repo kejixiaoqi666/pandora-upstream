@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { copyText } from '../../core/clipboard'
+import { Input } from '../../ui/Input'
 import { Btn } from '../kit/Btn'
 import css from './RedeemPage.module.css'
 import { holdingStatus, normalize, post, RedeemError, shopDestination, shopRequest, type Holding, type Preview } from './logic'
 
-// 分销兑换页：输入兑换码，确认套餐后兑换，直接打开导入页。已兑换的码再输一次就取回那份订阅的链接（xiaobai 12-20 定）。
+// 分销兑换页：输入兑换码，确认套餐后兑换，直接打开导入页。长相同导入页与分站（蓝色一套，.agents/rules/design-spec-blue.md）。已兑换的码再输一次就取回那份订阅的链接（xiaobai 12-20 定）。
 
 type Done = ReturnType<typeof shopDestination> & { plan: string; status: string }
 type Found = { code: string; preview: Preview; recovered?: Done }
@@ -19,16 +20,6 @@ export function RedeemPage() {
       <p className={css.sub}>不用注册。兑换后直接拿到订阅链接。</p>
       {shop ? <ShopCard {...shop} reset={() => setShop(null)} /> : <Redeem onShop={setShop} />}
     </main>
-  )
-}
-
-function Field({ label, hint, ...rest }: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className={css.field}>
-      <span>{label}</span>
-      <input {...rest} />
-      {hint && <small>{hint}</small>}
-    </label>
   )
 }
 
@@ -97,7 +88,7 @@ function ShopCard({ code, preview, recovered, reset }: Found & { reset: () => vo
         <br />
         {preview.permanent ? '长期有效' : 'App 第一次连上后才开始计时'}
       </div>
-      <p>卖家可以查看和重置你的订阅链接，也可以停止服务。链接丢了，回这个页面再输一次兑换码就能找回。</p>
+      <p className={css.body}>卖家可以查看和重置你的订阅链接，也可以停止服务。链接丢了，回这个页面再输一次兑换码就能找回。</p>
       <Err text={err} />
       <Btn full busy={busy} onClick={() => void confirm()}>
         {err ? '重试' : '确认兑换'}
@@ -140,8 +131,7 @@ function Redeem({ onShop }: { onShop: (card: Found) => void }) {
           刚才的页面已过期。你的订阅还在，再输一次兑换码就能重新拿到订阅链接。
         </p>
       )}
-      <Field label="兑换码" disabled={busy} className={css.mono} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" />
-      <Err text={err} />
+      <Input label="兑换码" mono disabled={busy} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} hint="空格、横线、大小写都没关系" error={err} />
       <Btn tone="hot" full busy={busy} type="submit">
         下一步
       </Btn>

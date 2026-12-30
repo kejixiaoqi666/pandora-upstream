@@ -206,9 +206,9 @@ xiaobai 12-24 定：原来的规范把字号、字重、颜色、间距、框的
 | 套 | 给谁用 | 规范在哪 |
 | --- | --- | --- |
 | 森林绿 | 用户端与后台（两端故意有区别，后台更极简，见第 10 节） | 本节下面，加 `design-spec-customer.md`、`design-spec-admin.md` |
-| 分销蓝 | 分销商发给客户看的两页：订阅导入页、分销分站 | `design-spec-blue.md`（主题来源 `src/customer/blue-theme.ts`） |
+| 分销蓝 | 分销商发给客户看的三页：订阅导入页、分销分站、礼品卡兑换页 | `design-spec-blue.md`（主题来源 `src/customer/blue-theme.ts`） |
 
-分销礼品卡兑换页（`src/customer/redeem/`）还没套用蓝色主题，是森林绿的缺省样子。下面讲的是森林绿。
+下面讲的是森林绿。
 
 xiaobai 12-25 定：在真页面上并排看过「现状」「素白（黑白灰打底、黑色主按钮、小圆角）」「暖绿（暖纸色底、更亮的绿、大圆角）」三种，保持现状。不另起整体风格；要调长相就改令牌（`src/styles/tokens.css`，值与 `design-tokens.ts` 同源），不在页面里各写各的。
 
