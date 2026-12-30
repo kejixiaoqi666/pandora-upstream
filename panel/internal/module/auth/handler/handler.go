@@ -47,11 +47,12 @@ type Options struct {
 
 // Handler 是 auth 模块的 HTTP 入口。
 type Handler struct {
-	svc    Auth
-	tokens APITokens          // AI 运维令牌的后台接口；没接上（单测）时不挂那三条路由
-	lim    *ratelimit.Limiter // nil 时不挂限流（单测用）
-	opt    Options
-	cop    *http.CrossOriginProtection
+	svc     Auth
+	tokens  APITokens          // AI 运维令牌的后台接口；没接上（单测）时不挂那三条路由
+	preload Preload            // 用户端冷启动 refresh 顺带回的「我的套餐」（preload.go）；没接上时不带
+	lim     *ratelimit.Limiter // nil 时不挂限流（单测用）
+	opt     Options
+	cop     *http.CrossOriginProtection
 }
 
 // New 构造 Handler。
@@ -191,7 +192,7 @@ func (h *Handler) refresh(aud string) gin.HandlerFunc {
 			return
 		}
 		h.setRefreshCookie(c, aud, t.Refresh, t.RefreshExpires)
-		httpx.OK(c, tokenOut(t))
+		httpx.OK(c, refreshResponse{tokenResponse: tokenOut(t), MeSubscriptions: h.preloadFor(c, aud, t.AccessToken)})
 	}
 }
 

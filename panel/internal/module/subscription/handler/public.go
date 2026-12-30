@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -20,17 +22,22 @@ func subID(c *gin.Context) (uuid.UUID, bool) {
 
 // mySubscriptions 是用户端「我的套餐」。
 func (h *Handler) mySubscriptions(c *gin.Context) {
-	res, err := h.svc.MySubscriptions(c.Request.Context())
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	out, err := mySubscriptionsFrom(res)
+	out, err := h.MySubscriptions(c.Request.Context())
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	httpx.OK(c, out)
+}
+
+// MySubscriptions 是 GET /me/subscriptions 的正文，主体取自 ctx。
+// 用户端冷启动的 refresh 也经它把同一份正文顺带回去（auth handler 的 UsePreload）。
+func (h *Handler) MySubscriptions(ctx context.Context) (any, error) {
+	res, err := h.svc.MySubscriptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mySubscriptionsFrom(res)
 }
 
 // renameSubscription 给本人的一份订阅起名、改名或清除名字。

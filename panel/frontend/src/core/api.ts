@@ -104,6 +104,11 @@ export interface ApiClientOptions {
    */
   bootRefresh?: () => Promise<Response> | null
   /**
+   * refresh 的响应顺带回了首屏数据（首帧前那次带 `?preload=subscriptions`，见 theme-boot.js）：写内存令牌之前交给它，
+   * 登录状态一变成 signed-in，页面与预取就能直接用缓存。正文未经校验，由接收方按自己的 schema 解析。
+   */
+  onRefreshPreload?: (preload: { me_subscriptions: unknown }) => void
+  /**
    * 每个请求都带同源 cookie（缺省只有 withCookies 的接口带）。只给开发构建：经 Amp 预览打开时，
    * 预览靠它自己的登录 cookie 放行每个请求，不带就被 302 到 Amp 登录页、页面掉回登录。正式构建不开。
    */
@@ -139,6 +144,7 @@ const tokenResponseSchema = z.object({
   access_token: z.string().min(1),
   token_type: z.literal('Bearer'),
   expires_in: z.number(),
+  me_subscriptions: z.unknown().optional(),
 })
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
@@ -220,6 +226,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
     if (res.ok) {
       const data = await parse(res, tokenResponseSchema)
+      if (data.me_subscriptions !== undefined) options.onRefreshPreload?.({ me_subscriptions: data.me_subscriptions })
       tokens.set(data.access_token)
       return true
     }

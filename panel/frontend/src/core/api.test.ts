@@ -629,6 +629,26 @@ describe('refreshSession', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('hands the preloaded first-screen data over before the token is set, and only when the response carries it', async () => {
+    const seen: { data: unknown; tokenAtCall: string | null }[] = []
+    const withData = json(200, { access_token: 'tok-boot', token_type: 'Bearer', expires_in: 900, me_subscriptions: { subscriptions: [] } })
+    let boot: Promise<Response> | null = Promise.resolve(withData)
+    const env = setup([refreshOk('tok-own')], {
+      bootRefresh: () => {
+        const p = boot
+        boot = null
+        return p
+      },
+      onRefreshPreload: (p) => seen.push({ data: p.me_subscriptions, tokenAtCall: env.tokens.get() }),
+    }, null)
+    expect(await env.client.refreshSession()).toBe(true)
+    // 先交数据、后写令牌：signed-in 的订阅者（预取、页面）一醒来缓存里就有
+    expect(seen).toEqual([{ data: { subscriptions: [] }, tokenAtCall: null }])
+    expect(env.tokens.get()).toBe('tok-boot')
+    expect(await env.client.refreshSession()).toBe(true)
+    expect(seen).toHaveLength(1)
+  })
+
   it('reads the early refresh with the same rules: a rejected cookie signs out, a failed fetch is network_error', async () => {
     const rejected = setup([], { bootRefresh: () => Promise.resolve(envelope(401, 'unauthorized')) }, null)
     expect(await rejected.client.refreshSession()).toBe(false)

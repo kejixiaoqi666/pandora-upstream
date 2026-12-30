@@ -192,13 +192,33 @@ describe('theme-boot.js early refresh', () => {
     return { calls, lockNames, pending: win.__pandoraBootRefresh }
   }
 
-  it.each(['customer', 'admin'] as const)('%s with the session hint posts v1/auth/refresh under the same lock as api.ts', async (app) => {
+  it.each([
+    ['customer', 'v1/auth/refresh?preload=subscriptions'],
+    ['admin', 'v1/auth/refresh'],
+  ] as const)('%s with the session hint posts %s under the same lock as api.ts', async (app, url) => {
     const { calls, lockNames, pending } = boot(app)
     expect(calls).toEqual([
-      { url: 'v1/auth/refresh', init: { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' } },
+      { url, init: { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' } },
     ])
     expect(lockNames).toEqual([`pandora-${app}-refresh`])
     await expect(pending).resolves.toBe('RESPONSE')
+  })
+
+  // 只有落在「我的套餐」的冷启动才要面板顺带回套餐正文：别的页面用不上，白占一次查库
+  it.each([
+    ['', true],
+    ['#/', true],
+    ['#/subs', true],
+    ['#/subs?x=1', true],
+    ['#/plans', false],
+    ['#/subs/abc', false],
+    ['#/wallet', false],
+  ])('customer at %j asks for the subscriptions preload: %s', (hash, preload) => {
+    expect(boot('customer', { hash }).calls[0]?.url).toBe(preload ? 'v1/auth/refresh?preload=subscriptions' : 'v1/auth/refresh')
+  })
+
+  it('admin never asks for the preload, even on #/subs', () => {
+    expect(boot('admin', { hash: '#/subs' }).calls[0]?.url).toBe('v1/auth/refresh')
   })
 
   it('sends without navigator.locks too', () => {
@@ -257,7 +277,7 @@ describe('theme-boot.js moves the pre-rename customer keys', () => {
     const r = boot({ [OLD_SESSION]: '1', [OLD_APPEARANCE]: cache })
     expect(r.store).toEqual({ [sessionHintKey('customer')]: '1', [APPEARANCE_CACHE_KEY]: cache })
     expect(r.home).toBe('off')
-    expect(r.calls).toEqual(['v1/auth/refresh'])
+    expect(r.calls).toEqual(['v1/auth/refresh?preload=subscriptions'])
     expect(r.props).toEqual({ '--brand': '#123456' })
   })
 

@@ -32,7 +32,11 @@ export interface AppRuntime {
 
 export function createAppRuntime(
   app: AppName,
-  options: { restoreSession?: boolean } = {},
+  options: {
+    restoreSession?: boolean
+    /** 首帧前那次 refresh 顺带回的首屏数据（见 core/api.ts 的 onRefreshPreload）：入口按自己的 schema 校验后写进查询缓存 */
+    onRefreshPreload?: (preload: { me_subscriptions: unknown }, queryClient: QueryClient) => void
+  } = {},
 ): AppRuntime {
   const tokens = createTokenStore(app)
   const queryClient = createQueryClient()
@@ -45,6 +49,7 @@ export function createAppRuntime(
     refreshLockName,
     // 首帧前 theme-boot.js 已发出的 refresh：开机恢复登录直接用它的响应
     bootRefresh: takeBootRefresh,
+    onRefreshPreload: options.onRefreshPreload && ((preload) => options.onRefreshPreload?.(preload, queryClient)),
     // 被边缘防护拦下的响应：让入口挂的弹窗提示「刷新页面完成验证」
     onIntercepted: (error) => interception.report(error),
     // 开发构建经 Amp 预览打开时要带上预览的登录 cookie（见选项说明）；正式构建是 false，照旧 omit

@@ -10,7 +10,7 @@ import './home.css'
 import { App } from './App'
 import { mailLoginTokenFromHash, quickLoginTokenFromHash, takeInviteFromUrl } from './entry-links'
 import { enhanceHome } from './home'
-import { subscriptionsQuery } from './queries'
+import { SUBSCRIPTIONS_KEY, subscriptionsQuery, subscriptionsSchema } from './queries'
 import { preloadScreen } from './screens'
 import { preloadShell } from './ShellLoader'
 
@@ -21,7 +21,15 @@ installStaleGuard()
 // 这里只读地址判断，消费令牌仍在 App.tsx
 const urlLogin =
   quickLoginTokenFromHash(window.location.hash) !== null || mailLoginTokenFromHash(window.location.hash) !== null
-const runtime = createAppRuntime('customer', { restoreSession: !urlLogin })
+const runtime = createAppRuntime('customer', {
+  restoreSession: !urlLogin,
+  // 刷新「我的套餐」时 refresh 顺带回了套餐正文（theme-boot.js）：按套餐的 schema 校验后直接进缓存，下面的预取与页面都不再请求；
+  // 形状不对就丢掉，照旧自己取
+  onRefreshPreload: ({ me_subscriptions }, queryClient) => {
+    const parsed = subscriptionsSchema.safeParse(me_subscriptions)
+    if (parsed.success) queryClient.setQueryData(SUBSCRIPTIONS_KEY, parsed.data)
+  },
+})
 // 落地来源：先同步抓下还没抹掉邀请码的查询串与来路，记录的代码按需加载（不进首屏包），再取邀请码
 const landingSeen = { location: { search: window.location.search, hostname: window.location.hostname }, referrer: document.referrer }
 const landingAt = Date.now()

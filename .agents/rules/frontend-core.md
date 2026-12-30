@@ -25,6 +25,7 @@ globs:
   - 收到 signed-out：本页清令牌（走 runtime 清查询缓存的路径），不回广播；收到 signed-in 且本页没有令牌：本页自己调一次 refresh 换自己的 access
 - 登录状态四种（`shell/session.ts` 的 `createSessionTracker`，`shell/runtime.tsx` 的 `useSession()`）：`unknown`（开机恢复中）/ `signed-in` / `signed-out` / `unavailable`
   - 开机：有登录标志才调一次 `api.refreshSession()`（单飞、`navigator.locks`）；没有标志直接 signed-out，不调 refresh（匿名访客不耗限速）。refresh 被拒（4xx）删标志、signed-out；429、5xx、断网是 `unavailable`：一句话 + 重试（`shell/SessionGate.tsx` 的 `SessionPending`），不当成未登录、不删标志
+  - 开机那次 refresh 由 `core/theme-boot.js` 首帧前发出（`core/boot-refresh.ts` 交给 api.ts）。用户端落在「我的套餐」（空地址或 `#/subs`）时带 `?preload=subscriptions`：面板换出令牌后以新令牌的主人取一次「我的套餐」，以 `me_subscriptions`（与 `GET v1/me/subscriptions` 同一个 DTO）随令牌回来（`panel/internal/module/auth/handler/preload.go`，只在用户端、取不到就不带）；api.ts 写令牌之前交给 `onRefreshPreload`，`customer/main.tsx` 用 `subscriptionsSchema` 校验后写进 `SUBSCRIPTIONS_KEY`，校验不过就丢掉、页面照旧自己取。省的是 refresh 之后再取套餐那一轮往返（页面代码已缓存时慢网约 280 ms）。别的页面要同样的待遇，先量，再在 theme-boot 的路径判断、后端 `preloadFor` 与入口三处一起加
   - `unknown` 时两边入口画加载占位（与外框加载同一个空白占位），不闪登录页、不闪首页；用户端「退出后停在空地址就跳登录页」只在 signed-in → signed-out 时触发，unknown → signed-out 不算
   - 用户端地址带快捷 / 邮件登录令牌时 `createAppRuntime('customer', { restoreSession: false })`：不开机恢复旧会话，免得旧会话的 refresh 与这次登录赛跑、最后令牌与 cookie 不是同一个人
   - 守卫：`shell/session.test.ts`；浏览器用例 `tests/browser/customer-session.spec.ts`（S1：登录后刷新仍是登录态）
