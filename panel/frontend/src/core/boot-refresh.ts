@@ -15,3 +15,10 @@ export function takeBootRefresh(): Promise<Response> | null {
   delete holder[BOOT_REFRESH_KEY]
   return pending as Promise<Response>
 }
+
+/** 首帧前那次 refresh 发出以后，别的标签页登录或退出过（theme-boot.js 在听）：响应可能是上一个人的，要丢掉。 */
+export function bootRefreshStale(): boolean {
+  if (typeof window === 'undefined') return false
+  const check = (window as unknown as Record<string, unknown>).__pandoraBootRefreshStale
+  return typeof check === 'function' && (check as () => unknown)() === true
+}

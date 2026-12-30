@@ -94,6 +94,30 @@
       // 先接住失败，免得没人取时报未处理的拒绝；取走的一方仍会看到原来的拒绝
       pending.catch(function () {})
       Object.defineProperty(window, '__pandoraBootRefresh', { value: pending, configurable: true })
+      // 发出之后别的标签页登录或退出（换了人）：这次响应可能是上一个人的令牌与套餐，作废。
+      // 从这里就开始听，入口模块还没起来时的广播也算；本页自己的 TokenStore 只在用过这次响应之后才广播，不会误判。
+      // 由 core/boot-refresh.ts 的 bootRefreshStale 读，api.ts 据此丢掉整份响应、当场重新 refresh
+      var stale = false
+      var markStale = function () {
+        stale = true
+      }
+      try {
+        if (typeof window.BroadcastChannel === 'function') {
+          new window.BroadcastChannel('pandora-' + app + '-auth').addEventListener('message', markStale)
+        } else {
+          window.addEventListener('storage', function (e) {
+            if (e.key === 'pandora-' + app + '-session' || e.key === null) markStale()
+          })
+        }
+      } catch {
+        // 听不了就按没换人处理，与改动前一样
+      }
+      Object.defineProperty(window, '__pandoraBootRefreshStale', {
+        value: function () {
+          return stale
+        },
+        configurable: true,
+      })
     }
   } catch {
     // 发不出去：入口照旧自己 refresh

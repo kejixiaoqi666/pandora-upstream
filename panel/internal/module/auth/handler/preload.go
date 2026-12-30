@@ -36,15 +36,18 @@ func (h *Handler) preloadFor(c *gin.Context, aud, access string) any {
 	if aud != authn.AudiencePublic || h.preload == nil || c.Query("preload") != "subscriptions" {
 		return nil
 	}
-	ctx := c.Request.Context()
+	// 时限包住新令牌校验与取数两步；到点就算取回了也不用（下游可能吞掉超时错误）
+	ctx, cancel := context.WithTimeout(c.Request.Context(), preloadTimeout)
+	defer cancel()
 	p, err := h.svc.Authenticate(ctx, aud, access)
 	if err != nil {
 		plog.From(ctx).Warn("refresh 顺带取套餐：新令牌校验失败", zap.Error(err))
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(authn.With(ctx, p), preloadTimeout)
-	defer cancel()
-	v, err := h.preload(ctx)
+	v, err := h.preload(authn.With(ctx, p))
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		plog.From(ctx).Warn("refresh 顺带取套餐失败，只回令牌", zap.Error(err))
 		return nil

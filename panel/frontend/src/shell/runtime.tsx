@@ -2,7 +2,7 @@ import { CSPProvider } from '@base-ui/react/csp-provider'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
 import { createApiClient, noContent, type ApiClient } from '../core/api'
-import { takeBootRefresh } from '../core/boot-refresh'
+import { bootRefreshStale, takeBootRefresh } from '../core/boot-refresh'
 import { createQueryClient } from '../core/query'
 import { clearSnapshot } from '../core/snapshot-clear'
 import { createTokenStore, type AppName, type TokenStore } from '../core/token'
@@ -49,6 +49,7 @@ export function createAppRuntime(
     refreshLockName,
     // 首帧前 theme-boot.js 已发出的 refresh：开机恢复登录直接用它的响应
     bootRefresh: takeBootRefresh,
+    bootRefreshStale,
     onRefreshPreload: options.onRefreshPreload && ((preload) => options.onRefreshPreload?.(preload, queryClient)),
     // 被边缘防护拦下的响应：让入口挂的弹窗提示「刷新页面完成验证」
     onIntercepted: (error) => interception.report(error),

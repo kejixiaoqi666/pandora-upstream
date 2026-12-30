@@ -103,6 +103,8 @@ export interface ApiClientOptions {
    * 只在拿到锁之后取，取到一次以后返回 null；它的响应照原样解析、写内存令牌。
    */
   bootRefresh?: () => Promise<Response> | null
+  /** 首帧前那次 refresh 发出以后别的标签页登录或退出过（`core/boot-refresh.ts` 的 `bootRefreshStale`）：为真时丢掉它的响应、重新 refresh。 */
+  bootRefreshStale?: () => boolean
   /**
    * refresh 的响应顺带回了首屏数据（首帧前那次带 `?preload=subscriptions`，见 theme-boot.js）：写内存令牌之前交给它，
    * 登录状态一变成 signed-in，页面与预取就能直接用缓存。正文未经校验，由接收方按自己的 schema 解析。
@@ -210,17 +212,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return true
     }
     let res: Response
+    const send = () =>
+      doFetch(resolveApiUrl('v1/auth/refresh', baseUrl()), {
+        method: 'POST',
+        headers: new Headers({ Accept: 'application/json' }),
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal,
+      })
     try {
       const boot = options.bootRefresh?.() ?? null
-      res = await (boot
-        ? untilAborted(boot, signal)
-        : doFetch(resolveApiUrl('v1/auth/refresh', baseUrl()), {
-            method: 'POST',
-            headers: new Headers({ Accept: 'application/json' }),
-            credentials: 'same-origin',
-            cache: 'no-store',
-            signal,
-          }))
+      res = await (boot ? untilAborted(boot, signal) : send())
+      // 首帧前那次发出以后别的标签页换过人：它的令牌与顺带的套餐可能是上一个人的，整份丢掉，用当前的 cookie 再换一次
+      if (boot && options.bootRefreshStale?.()) res = await send()
     } catch (cause) {
       throw new ApiError({ status: 0, code: 'network_error', message: '网络连接失败，请检查网络后重试', cause })
     }

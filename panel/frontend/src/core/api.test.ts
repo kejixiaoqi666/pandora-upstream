@@ -649,6 +649,20 @@ describe('refreshSession', () => {
     expect(seen).toHaveLength(1)
   })
 
+  it('drops the early refresh, token and preloaded data alike, when another tab signed in or out after it was sent', async () => {
+    const seen: unknown[] = []
+    const stale = json(200, { access_token: 'tok-A', token_type: 'Bearer', expires_in: 900, me_subscriptions: { subscriptions: ['A'] } })
+    const env = setup([refreshOk('tok-B')], {
+      bootRefresh: () => Promise.resolve(stale),
+      bootRefreshStale: () => true,
+      onRefreshPreload: (p) => seen.push(p.me_subscriptions),
+    }, null)
+    expect(await env.client.refreshSession()).toBe(true)
+    expect(seen).toEqual([])
+    expect(env.tokens.get()).toBe('tok-B')
+    expect(env.calls.filter(isRefreshCall)).toHaveLength(1)
+  })
+
   it('reads the early refresh with the same rules: a rejected cookie signs out, a failed fetch is network_error', async () => {
     const rejected = setup([], { bootRefresh: () => Promise.resolve(envelope(401, 'unauthorized')) }, null)
     expect(await rejected.client.refreshSession()).toBe(false)

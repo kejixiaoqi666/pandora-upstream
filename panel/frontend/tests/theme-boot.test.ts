@@ -174,23 +174,54 @@ describe('theme-boot.js customer home', () => {
 
 describe('theme-boot.js early refresh', () => {
   // 只跑脚本、记下发了什么：fetch 与 navigator.locks 都是替身
-  function boot(app: 'customer' | 'admin', opts: { hint?: string | null; hash?: string; locks?: boolean; fetch?: boolean } = {}) {
+  function boot(
+    app: 'customer' | 'admin',
+    opts: { hint?: string | null; hash?: string; locks?: boolean; fetch?: boolean; channel?: boolean } = {},
+  ) {
     const calls: { url: string; init: RequestInit }[] = []
     const lockNames: string[] = []
     const response = Promise.resolve('RESPONSE')
+    const channels: { name: string; listeners: (() => void)[] }[] = []
+    const storageListeners: ((e: { key: string | null }) => void)[] = []
     const win: Record<string, unknown> = {
+      addEventListener: (type: string, fn: (e: { key: string | null }) => void) => type === 'storage' && storageListeners.push(fn),
       localStorage: { getItem: (k: string) => (k === sessionHintKey(app) ? (opts.hint === undefined ? '1' : opts.hint) : null) },
       location: { hash: opts.hash ?? '', search: '' },
       navigator: opts.locks === false ? {} : { locks: { request: (name: string, cb: () => unknown) => (lockNames.push(name), Promise.resolve(cb())) } },
     }
     if (opts.fetch !== false) win.fetch = (url: string, init: RequestInit) => (calls.push({ url, init }), response)
+    if (opts.channel !== false) {
+      win.BroadcastChannel = function (this: unknown, name: string) {
+        const ch = { name, listeners: [] as (() => void)[] }
+        channels.push(ch)
+        return { addEventListener: (_t: string, fn: () => void) => ch.listeners.push(fn) }
+      }
+    }
     runInNewContext(source, {
       window: win,
       Object,
       document: { documentElement: { setAttribute: () => undefined, getAttribute: (k: string) => (k === 'data-app' ? app : null), style: { setProperty: () => undefined } } },
     })
-    return { calls, lockNames, pending: win.__pandoraBootRefresh }
+    const stale = () => (win.__pandoraBootRefreshStale as () => boolean)()
+    return { calls, lockNames, pending: win.__pandoraBootRefresh, channels, storageListeners, stale }
   }
+
+  // 发出之后别的标签页登录或退出：响应可能是上一个人的（core/api.ts 据此丢掉重换）
+  it.each(['customer', 'admin'] as const)('%s marks the early refresh stale on any auth broadcast after it was sent', (app) => {
+    const r = boot(app)
+    expect(r.channels.map((c) => c.name)).toEqual([`pandora-${app}-auth`])
+    expect(r.stale()).toBe(false)
+    r.channels[0]!.listeners.forEach((fn) => fn())
+    expect(r.stale()).toBe(true)
+  })
+
+  it('falls back to the session hint storage event without BroadcastChannel, ignoring other keys', () => {
+    const r = boot('customer', { channel: false })
+    r.storageListeners.forEach((fn) => fn({ key: 'pandora-theme' }))
+    expect(r.stale()).toBe(false)
+    r.storageListeners.forEach((fn) => fn({ key: sessionHintKey('customer') }))
+    expect(r.stale()).toBe(true)
+  })
 
   it.each([
     ['customer', 'v1/auth/refresh?preload=subscriptions'],
