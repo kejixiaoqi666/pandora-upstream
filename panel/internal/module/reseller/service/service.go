@@ -83,10 +83,7 @@ type Settings interface {
 type Users interface {
 	Emails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	IsDeleted(ctx context.Context, id uuid.UUID) (bool, error)
-	// 挂靠账号：Prepare 在事务外定邮箱、算口令哈希，Insert 在事务里建账号与邀请关系
-	PrepareResellerAccounts(ctx context.Context, resellerID uuid.UUID, n int) ([]identitysvc.PreparedAccount, error)
-	InsertResellerAccounts(ctx context.Context, resellerID uuid.UUID, prepared []identitysvc.PreparedAccount) ([]identitysvc.ResellerAccount, error)
-	// 分销商管挂靠账号：看状态与口令、改口令、到期注销、老账号换随机口令
+	// 分销商管已建的挂靠账号：看状态与口令、改口令、到期注销、老账号换随机口令（不再新建）
 	ResellerAccountInfos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error)
 	SetResellerAccountPassword(ctx context.Context, resellerID, accountID uuid.UUID, password string) (string, error)
 	ResetDefaultResellerPassword(ctx context.Context, resellerID, accountID uuid.UUID) (bool, error)
@@ -121,8 +118,6 @@ type Subscriptions interface {
 	ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) (string, error)
 	ResellerPause(ctx context.Context, id, owner uuid.UUID) error
 	ResellerResume(ctx context.Context, id, owner uuid.UUID) error
-	ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error)
-	ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error)
 	ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error)
 	ResellerFetchDetail(ctx context.Context, owner, subID uuid.UUID) ([]subsvc.ResellerFetch, int, error)
 	ResellerExpiredAccounts(ctx context.Context, before time.Time, after *subsvc.ResellerExpiredRow, limit int) ([]subsvc.ResellerExpiredRow, error)

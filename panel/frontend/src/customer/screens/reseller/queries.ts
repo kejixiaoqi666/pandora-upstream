@@ -3,7 +3,6 @@ import { noContent, type ApiClient } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { RESELLER_KEY, resellerApplicationSchema } from '../../queries'
 import {
-  accountsSchema,
   destroyedSchema,
   detailSchema,
   passwordSchema,
@@ -38,8 +37,8 @@ const LIST_KEY = ['customer', 'reseller', 'list'] as const
 
 /** 排序：新开的在前（缺省）、快到期的在前、本期用量多的在前 */
 export type ListSort = 'new' | 'expire' | 'traffic'
-/** 快捷筛选：3 天内到期、还没客户账号、疑似分享（近 7 天来源超过 5 个） */
-export type QuickFilter = '' | 'soon' | 'noacct' | 'shared'
+/** 快捷筛选：3 天内到期、疑似分享（近 7 天来源超过 5 个） */
+export type QuickFilter = '' | 'soon' | 'shared'
 
 export interface ListFilter {
   state: ListState | ''
@@ -51,20 +50,19 @@ export interface ListFilter {
 
 export const PAGE_SIZE = 50
 
-/** 列表与导出共用的查询参数（Go reseller handler subscriptions：state、q、sort、expiry、account、shared） */
+/** 列表与导出共用的查询参数（Go reseller handler subscriptions：state、q、sort、expiry、shared） */
 export function listQuery(filter: Omit<ListFilter, 'offset'>): Record<string, string> {
   const q: Record<string, string> = {}
   if (filter.state) q.state = filter.state
   if (filter.q) q.q = filter.q
   if (filter.sort !== 'new') q.sort = filter.sort
   if (filter.quick === 'soon') q.expiry = '3'
-  else if (filter.quick === 'noacct') q.account = 'none'
   else if (filter.quick === 'shared') q.shared = '1'
   return q
 }
 
 const LIST_STATES: readonly (ListState | '')[] = ['', ...RESELLER_STATES, 'paused']
-const QUICKS: readonly QuickFilter[] = ['', 'soon', 'noacct', 'shared']
+const QUICKS: readonly QuickFilter[] = ['', 'soon', 'shared']
 const SORTS: readonly ListSort[] = ['new', 'expire', 'traffic']
 const oneOf = <T extends string>(all: readonly T[], v: string | null, fallback: T): T => all.find((x) => x === v) ?? fallback
 
@@ -297,16 +295,6 @@ export function useResellerStats(enabled: boolean) {
     queryFn: ({ signal }) => api.get('v1/me/reseller/stats', statsSchema, { signal }),
     enabled,
     meta: { topics: ['subscriptions.changed', 'orders.changed'] },
-  })
-}
-
-/** 给还没挂靠账号的分销订阅补建账号（一次一批，可重复点）；成功后刷新总览（未挂份数）与列表（账号邮箱） */
-export function useEnsureAccounts() {
-  const api = useApi()
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => api.post('v1/me/reseller/accounts', accountsSchema, { body: {} }),
-    onSettled: () => void client.invalidateQueries({ queryKey: RESELLER_KEY }),
   })
 }
 

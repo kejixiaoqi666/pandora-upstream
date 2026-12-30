@@ -5,7 +5,7 @@ import { findPlan, PAY_METHODS, PLANS, type CatalogPlan, type CatalogPrice } fro
 import { surchargeOf } from './checkout.ts'
 import { gate, linkUrl, newToken } from './fixtures.ts'
 import { addShopEarning } from './referral.ts'
-import { linkAccounts, requireActive, Refuse, rs, run, setStorefrontReleased, unitPrice, type ResellerState } from './reseller.ts'
+import { requireActive, Refuse, rs, run, setStorefrontReleased, unitPrice, type ResellerState } from './reseller.ts'
 import { onScenarioChange } from './scenario.ts'
 import { mockDate, mockNow } from '../clock.ts'
 import { seedId } from '../ids.ts'
@@ -165,7 +165,6 @@ function fulfill(o: ShopOrder) {
       id, label: '', planId: o.planId, priceId: o.priceId, periodEnd: null, permanent: price.billing_interval === 'one_time' && price.validity_days === null,
       activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: at, paid: o.cost, account: '', password: null, sessions: [],
     })
-    linkAccounts(r, [id])
     o.subId = id
   }
   o.status = 'fulfilled'

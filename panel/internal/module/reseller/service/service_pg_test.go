@@ -118,14 +118,13 @@ func (f *fakeOrders) GiftQuote(context.Context, uuid.UUID, uuid.UUID, uuid.UUID,
 }
 
 type fakeSubs struct {
-	ready    error
-	links    map[string]uuid.UUID
-	unlinked []uuid.UUID
-	linked   map[uuid.UUID]uuid.UUID
-	expired  []subsvc.ResellerExpiredRow
-	renewed  map[uuid.UUID]bool // 到期清理时已被续上的
-	closed   []uuid.UUID
-	pageErr  error // 非空时，翻到第二页起（after 非空）查询返回它
+	ready   error
+	links   map[string]uuid.UUID
+	linked  map[uuid.UUID]uuid.UUID
+	expired []subsvc.ResellerExpiredRow
+	renewed map[uuid.UUID]bool // 到期清理时已被续上的
+	closed  []uuid.UUID
+	pageErr error // 非空时，翻到第二页起（after 非空）查询返回它
 }
 
 func (f *fakeSubs) ResellerReady(context.Context) error { return f.ready }
@@ -133,7 +132,7 @@ func (f *fakeSubs) ResellerSubscriptions(context.Context, uuid.UUID, subsvc.Rese
 	return subsvc.ResellerPage{Items: []subsvc.ResellerItem{}}, nil
 }
 func (f *fakeSubs) ResellerCountsOf(context.Context, uuid.UUID) (subsvc.ResellerCounts, error) {
-	return subsvc.ResellerCounts{Pending: 2, Unlinked: f.unlinkedCount()}, nil
+	return subsvc.ResellerCounts{Pending: 2}, nil
 }
 func (f *fakeSubs) ResellerResolveLinks(_ context.Context, _ uuid.UUID, links []string) (map[string]uuid.UUID, error) {
 	out := map[string]uuid.UUID{}

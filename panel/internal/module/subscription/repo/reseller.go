@@ -27,9 +27,8 @@ type ResellerFilter struct {
 	Q                  string
 	TokenHash          []byte
 	State              string
-	// NoAccount 只要还没挂靠客户账号的；Shared 只要近 7 天成功拉取来源超过 ResellerSharedSources 个的（疑似分享）
-	NoAccount bool
-	Shared    bool
+	// Shared 只要近 7 天成功拉取来源超过 ResellerSharedSources 个的（疑似分享）
+	Shared bool
 	// Sort 排序：空或 "new" 新开的在前；"expire" 快到期的在前（待激活、永久排最后）；"traffic" 本期用量多的在前
 	Sort   string
 	Limit  int
@@ -123,9 +122,6 @@ func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f Res
 		}
 		cond += ` AND (` + match + `)`
 	}
-	if f.NoAccount {
-		cond += " AND s.account_user_id IS NULL"
-	}
 	if f.Shared {
 		cond += ` AND (SELECT count(DISTINCT f.ip_hash) FROM subscription_credentials c
 		  JOIN subscription_fetch_log f ON f.credential_id = c.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops
@@ -208,8 +204,6 @@ type ResellerCounts struct {
 	Live    int `gorm:"column:live"`
 	Expired int `gorm:"column:expired"`
 	Ended   int `gorm:"column:ended"`
-	// Unlinked 是还没建挂靠账号的份数（不数已停用的）
-	Unlinked int `gorm:"column:unlinked"`
 }
 
 // ResellerCountsByOwner 见 ResellerCounts。
@@ -219,8 +213,7 @@ func (r *Repo) ResellerCountsByOwner(ctx context.Context, owner uuid.UUID, now t
 		SELECT count(*) FILTER (WHERE activation_pending) AS pending,
 		       count(*) FILTER (WHERE status = 'active' AND NOT activation_pending AND current_period_end > ?) AS live,
 		       count(*) FILTER (WHERE renewal_closed_at IS NULL AND NOT activation_pending AND (status = 'expired' OR current_period_end <= ?)) AS expired,
-		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended,
-		       count(*) FILTER (WHERE account_user_id IS NULL AND renewal_closed_at IS NULL) AS unlinked
+		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended
 		  FROM subscriptions WHERE user_id = ? AND reseller AND NOT gift_card`, now, now, owner).Scan(&c).Error
 	return c, mapErr(err)
 }
@@ -252,32 +245,6 @@ func (r *Repo) FindResellerIDs(ctx context.Context, q string) ([]ResellerMatch, 
 	}
 	err := r.d.Conn(ctx).Raw("SELECT s.id,s.user_id,s.plan_id,s.label FROM subscriptions s WHERE s.reseller AND "+pred+" ORDER BY s.id", arg).Scan(&out).Error
 	return out, err
-}
-
-// ResellerUnlinked 取 owner 名下还没挂靠账号、也没停用的分销订阅 id（先开的在前），最多 limit 份；
-// only 非空时只在这几份里找。
-func (r *Repo) ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error) {
-	q := `SELECT id FROM subscriptions WHERE user_id = ? AND reseller AND NOT gift_card AND account_user_id IS NULL AND renewal_closed_at IS NULL`
-	args := []any{owner}
-	if len(only) > 0 {
-		q += ` AND id IN ?`
-		args = append(args, only)
-	}
-	q += ` ORDER BY created_at, id LIMIT ?`
-	args = append(args, limit)
-	out := []uuid.UUID{}
-	err := r.d.Conn(ctx).Raw(q, args...).Scan(&out).Error
-	return out, mapErr(err)
-}
-
-// LinkResellerAccount 给 owner 名下一份还没挂靠的分销订阅挂上账号；已挂过或不是他的回 false。
-func (r *Repo) LinkResellerAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error) {
-	res := r.d.Conn(ctx).Exec(`UPDATE subscriptions SET account_user_id = ?, updated_at = now()
-		 WHERE id = ? AND user_id = ? AND reseller AND NOT gift_card AND account_user_id IS NULL`, accountID, subID, owner)
-	if res.Error != nil {
-		return false, mapErr(res.Error)
-	}
-	return res.RowsAffected == 1, nil
 }
 
 // LinkedOf 找挂靠账号 accountID 挂着的那一份分销订阅：订阅 id 与属主（分销商）；没有回 ok=false。

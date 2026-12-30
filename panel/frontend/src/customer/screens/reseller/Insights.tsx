@@ -5,12 +5,12 @@ import { Segmented } from '@/components/ui/segmented'
 import { SkeletonOf } from '@/components/ui/skeleton-of'
 import { cn } from '@/lib/utils'
 import { formatMoney } from '../../../core/format'
-import { Money, useToast } from '../../../ui'
+import { Money } from '../../../ui'
 import { LoadError } from '../common/Blocks'
-import { useEnsureAccounts, useResellerStats } from './queries'
+import { useResellerStats } from './queries'
 import type { StatsTotals } from './schemas'
 
-// 分销中心的统计、挂靠账号补建提示（用户 12-04 要）
+// 分销中心的统计（用户 12-04 要）
 
 /** 讲清开出算的是什么，免得当成卖给客户的数 */
 const OPENED_NOTE = '开了就算，含还没激活和后来销毁的。'
@@ -88,55 +88,4 @@ function dayDetail(d: StatsTotals): string {
   const parts = [`开出 ${d.opened} 份`, `续费 ${d.renewed} 份`, `销毁 ${d.destroyed} 份`]
   if (d.refunded > 0) parts.push(`退回 ${formatMoney(d.refunded)}`)
   return parts.join(' · ')
-}
-
-/** 有分销订阅还没挂靠账号时的提示条：一键补建（一次一批，自动接着建到没有剩余） */
-export function AccountsBanner({ unlinked, active }: { unlinked: number; active: boolean }) {
-  const toast = useToast()
-  const ensure = useEnsureAccounts()
-  const [busy, setBusy] = useState(false)
-  // 生成完原地换成结果，不收走：一收走，下面的列表整个往上跳
-  const [made, setMade] = useState(0)
-  if (unlinked <= 0 && made === 0) return null
-
-  async function run() {
-    setBusy(true)
-    let created = 0
-    try {
-      for (;;) {
-        const r = await ensure.mutateAsync()
-        created += r.created
-        if (r.remaining === 0 || r.created === 0) break
-      }
-      setMade(created)
-    } catch (e) {
-      toast(created > 0 ? `已生成 ${created} 个，剩下的没建成：${(e as Error).message}` : (e as Error).message || '没建成，请稍后再试', 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const box = 'mt-4 flex min-h-13 items-center justify-between gap-4 rounded-xl px-4 text-label'
-  if (unlinked <= 0) {
-    return (
-      <div data-slot="accounts-banner" className={cn(box, 'bg-success-soft text-success')} role="status">
-        <p className="animate-enter">
-          已生成 <b className="font-semibold">{made}</b> 个客户账号，在「详情」里看
-        </p>
-      </div>
-    )
-  }
-
-  return (
-    <div data-slot="accounts-banner" className={cn(box, 'bg-warn-soft text-warn')} role="status">
-      <p title="账号是「你的邮箱名-编号」，密码随机，在「详情」里看、改；订阅仍在你名下">
-        <b className="font-semibold">{unlinked}</b> 份订阅还没有客户账号
-      </p>
-      {active && (
-        <button type="button" disabled={busy} aria-busy={busy || undefined} className="flex-none cursor-pointer py-1 font-semibold underline underline-offset-4 disabled:cursor-progress disabled:opacity-60" onClick={() => void run()}>
-          {busy ? '生成中…' : '生成账号'}
-        </button>
-      )}
-    </div>
-  )
 }

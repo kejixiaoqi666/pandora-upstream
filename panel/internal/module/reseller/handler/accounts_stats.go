@@ -8,21 +8,6 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-type accountsResponse struct {
-	Created   int `json:"created"`
-	Remaining int `json:"remaining"`
-}
-
-// ensureAccounts 给自己名下还没挂靠账号的分销订阅补建账号（一次最多一批，可重复点）。
-func (h *Handler) ensureAccounts(c *gin.Context) {
-	r, err := h.svc.EnsureAccounts(c.Request.Context())
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, accountsResponse{Created: r.Created, Remaining: r.Remaining})
-}
-
 type statsTotalsDTO struct {
 	Opened   int   `json:"opened"`
 	Renewed  int   `json:"renewed"`

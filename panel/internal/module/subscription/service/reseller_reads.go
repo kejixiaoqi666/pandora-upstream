@@ -343,15 +343,3 @@ func (s *Service) rotateResellerLink(ctx context.Context, actor Actor, source, a
 	}
 	return linkURL(base, prefix, token), nil
 }
-
-// ResellerUnlinked 取 owner 名下还没挂靠账号的分销订阅（不含已停用的），最多 limit 份；only 非空只在其中找。
-func (s *Service) ResellerUnlinked(ctx context.Context, owner uuid.UUID, only []uuid.UUID, limit int) ([]uuid.UUID, error) {
-	ids, err := s.repo.ResellerUnlinked(ctx, owner, only, limit)
-	return ids, subErr(err)
-}
-
-// ResellerLinkAccount 给 owner 名下一份还没挂靠的分销订阅挂上账号；已挂过或不是他的回 false（调用方据此不再用这个账号）。
-func (s *Service) ResellerLinkAccount(ctx context.Context, owner, subID, accountID uuid.UUID) (bool, error) {
-	ok, err := s.repo.LinkResellerAccount(ctx, owner, subID, accountID)
-	return ok, subErr(err)
-}

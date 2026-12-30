@@ -1,4 +1,4 @@
-// 分销中心「订阅」标签：补建账号提示、工具条（搜索、筛选、导出、状态）、列表，以及每份的动作和它们的弹层
+// 分销中心「订阅」标签：工具条（搜索、筛选、导出、状态）、列表，以及每份的动作和它们的弹层
 
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,6 @@ import type { ResellerMe } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { DetailSheet } from './Detail'
 import type { ExportSource } from './Export'
-import { AccountsBanner } from './Insights'
 import { DestroyConfirm, RotateSheet } from './ItemSheets'
 import { cardText, isPicked, itemActions, NO_SELECTION, pauseAction, pickedCount, STATE_TEXT, togglePick, type Selection } from './logic'
 import { RenewSheet } from './RenewSheets'
@@ -35,7 +34,6 @@ const VIEWS: readonly { value: ListView; label: string }[] = [
 /** 「筛选」菜单里的「只看」：一次一个。已暂停在接口上是状态，别的是快捷筛选 */
 const ONLY: readonly { key: string; label: string; /** 选中后写在「筛选」按钮上的短名 */ short?: string; on: Pick<ListFilter, 'state' | 'quick'> }[] = [
   { key: 'soon', label: '3 天内到期', on: { state: '', quick: 'soon' } },
-  { key: 'noacct', label: '还没账号', on: { state: '', quick: 'noacct' } },
   { key: 'shared', label: '疑似分享（来源多）', short: '疑似分享', on: { state: '', quick: 'shared' } },
   { key: 'paused', label: '已暂停', on: { state: 'paused', quick: '' } },
 ]
@@ -219,7 +217,6 @@ export function SubsTab({ me, total, canSell, onOpen, onExport, initialSearch }:
 
   return (
     <>
-      <AccountsBanner unlinked={me.counts.unlinked} active={active} />
       <div ref={topRef} className="scroll-mt-3" />
       {/* 滚动时吸在顶上，翻得再深也能改筛选 */}
       <div data-slot="reseller-tools" className="sticky top-0 z-[3] has-[[aria-expanded=true]]:z-[60] mt-2 mb-1 flex flex-col gap-2 bg-background py-2 [--h-control-sm:40px]">

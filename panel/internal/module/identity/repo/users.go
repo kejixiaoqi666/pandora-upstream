@@ -363,11 +363,3 @@ func (r *Repo) TotalReferrals(ctx context.Context) (int64, error) {
 	err := r.d.Conn(ctx).Raw("SELECT count(*) FROM effective_referrals").Scan(&n).Error
 	return n, err
 }
-
-// EmailsByAffix 列邮箱以 prefix 开头、以 suffix 结尾的账号邮箱（LIKE 通配符在这里转义），最多 limit 条。
-func (r *Repo) EmailsByAffix(ctx context.Context, prefix, suffix string, limit int) ([]string, error) {
-	out := []string{}
-	pattern := db.EscapeLike(prefix) + "%" + db.EscapeLike(suffix)
-	err := r.d.Conn(ctx).Raw(`SELECT email::text FROM users WHERE email LIKE ? ESCAPE '\' LIMIT ?`, pattern, limit).Scan(&out).Error
-	return out, mapErr(err)
-}

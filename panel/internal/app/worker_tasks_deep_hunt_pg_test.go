@@ -110,14 +110,13 @@ func TestWorkerTasksDeepHuntSubscriptionResellerNotifyWebhook(t *testing.T) {
 		if stOpen != http.StatusCreated && stOpen != http.StatusOK {
 			t.Fatalf("reseller open: %d %s", stOpen, bOpen)
 		}
-		if st, b := s.api(s.pub, resTok, http.MethodPost, "/v1/me/reseller/accounts", `{}`); st != http.StatusOK {
-			t.Fatalf("reseller accounts: %d %s", st, b)
+		// 开通不再建挂靠账号：挂上一个以前建好的（到期清理只管已建的）
+		acc, err := s.svc.identity.CreateUser(context.Background(), "rs-acc-"+randHex(10)+"@example.test", testPass)
+		if err != nil {
+			t.Fatal(err)
 		}
-		var rSubID, accUID uuid.UUID
-		s.scan(`SELECT id, account_user_id FROM subscriptions WHERE user_id = ? AND reseller = true`, []any{resUID}, &rSubID, &accUID)
-		if accUID == uuid.Nil {
-			t.Fatal("expected reseller open to create linked account_user_id")
-		}
+		var rSubID uuid.UUID
+		s.scan(`UPDATE subscriptions SET account_user_id = ? WHERE user_id = ? AND reseller = true AND account_user_id IS NULL RETURNING id`, []any{acc.ID, resUID}, &rSubID)
 		// 设为已激活且到期 35 天（超过 30 天宽限期）
 		s.exec(`UPDATE subscriptions SET activation_pending = false, status = 'expired', current_period_start = now() - interval '65 days', current_period_end = now() - interval '35 days' WHERE id = ?`, rSubID)
 
@@ -147,7 +146,7 @@ func TestWorkerTasksDeepHuntSubscriptionResellerNotifyWebhook(t *testing.T) {
 		if failedSum.Load() != 0 {
 			t.Fatalf("concurrent SweepExpiredAccounts produced spurious failures: failed=%d", failedSum.Load())
 		}
-		if n := s.count(`SELECT count(*) FROM audit_events WHERE action = 'reseller.account_expired' AND resource_id = ?`, accUID); n != 1 {
+		if n := s.count(`SELECT count(*) FROM audit_events WHERE action = 'reseller.account_expired' AND resource_id = ?`, acc.ID); n != 1 {
 			t.Fatalf("expected 1 reseller.account_expired audit, got %d", n)
 		}
 	})

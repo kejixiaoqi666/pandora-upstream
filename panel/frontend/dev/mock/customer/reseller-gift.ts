@@ -5,7 +5,7 @@ import { isUuid, moveBalance, readStrict } from './billing.ts'
 import { findPlan, findPrice, PLANS } from './catalog.ts'
 import { customerState, gate, linkUrl, newToken } from './fixtures.ts'
 import { mockDate } from '../clock.ts'
-import { DISABLED, linkAccounts, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type ResellerState } from './reseller.ts'
+import { DISABLED, Refuse, requireActive, rs, run, setGiftAny, unitPrice, type ResellerState } from './reseller.ts'
 
 // 分销礼品卡（Go reseller handler gift_cards.go）。形状、错误码、文案照 Go：
 //   GET  /v1/me/reseller/gift-cards              卡列表（status、tail、limit）；只有卡号末尾，带 redeem_url
@@ -341,7 +341,6 @@ export const resellerGift: MockModule = {
         permanent: price.billing_interval === 'one_time' && price.validity_days === null,
         activationPending: true, ended: false, token, lastFetchedAt: null, trafficUsed: 0, createdAt: at, paid: unit, account: '', password: null, sessions: [],
       })
-      linkAccounts(r, [id])
       c.redemption = { subscriptionId: id, link }
       c.redeemedAt = at
       ctx.send(200, { ...holdingOf(c.planId), link, import_url: link })

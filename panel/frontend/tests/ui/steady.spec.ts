@@ -222,7 +222,7 @@ test('customer：分销中心换筛选、换时间段、选套餐，旁边的东
     // 「只看」以前在状态筛选前面插一个标签，又去掉各项的份数，整排右移 83px
     await stays(`状态筛选 @${width}`, page.getByRole('radio', { name: /^待激活/ }), async () => {
       await page.getByRole('button', { name: '筛选', exact: true }).click()
-      await page.getByRole('menuitemcheckbox', { name: '还没账号' }).click()
+      await page.getByRole('menuitemcheckbox', { name: '3 天内到期' }).click()
     })
     await visit(page, { path: '/reseller', width })
     await page.getByRole('button', { name: '开订阅', exact: true }).click()

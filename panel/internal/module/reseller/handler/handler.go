@@ -47,7 +47,6 @@ type Service interface {
 	Rotate(ctx context.Context, id uuid.UUID) (string, error)
 	PauseSubscription(ctx context.Context, id uuid.UUID) error
 	ResumeSubscription(ctx context.Context, id uuid.UUID) error
-	EnsureAccounts(ctx context.Context) (service.AccountsResult, error)
 	MyStats(ctx context.Context) (service.Stats, error)
 	SubscriptionDetail(ctx context.Context, id uuid.UUID) (service.Detail, error)
 	AccountPasswords(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.ResellerAccountInfo, error)
@@ -77,9 +76,6 @@ const (
 // Handler 是 reseller 模块的 HTTP 入口。
 // applyPerHour 是每个账号每小时最多提交几次分销申请（驳回后可再申请；同时只有一条待审由库约束兜底）。
 const applyPerHour = 5
-
-// accountsPerMinute 是每个账号每分钟最多点几次「补建账号」（每次最多建一批，Argon2 算口令哈希不便宜）。
-const accountsPerMinute = 6
 
 // Handler 是分销中心的路由。lim 为 nil 时不挂限流（单测用）。
 type Handler struct {
@@ -122,7 +118,6 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/reseller/custom-lines", k.RequireAuth, h.setCustomLines)
 	h.registerShop(v1, k)
 	v1.GET("/me/reseller/stats", k.RequireAuth, h.stats)
-	v1.POST("/me/reseller/accounts", k.RequireAuth, h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("reseller_accounts", accountsPerMinute, time.Minute), Key: byAccount}), h.ensureAccounts)
 	v1.GET("/me/reseller/plans-owned", k.RequireAuth, h.planChoices)
 	v1.GET("/me/reseller/subscriptions/:id/usage", k.RequireAuth, h.usageDigest)
 	v1.GET("/me/reseller/subscriptions/:id/detail", k.RequireAuth, h.detail)
@@ -210,8 +205,6 @@ type countsDTO struct {
 	Live    int `json:"live"`
 	Expired int `json:"expired"`
 	Ended   int `json:"ended"`
-	// Unlinked 是还没建挂靠账号的份数（不含已停用的）
-	Unlinked int `json:"unlinked"`
 }
 
 type meResponse struct {
@@ -248,7 +241,7 @@ func (h *Handler) me(c *gin.Context) {
 		Enabled: m.Enabled, Status: m.Status, BrandName: m.BrandName, TelegramURL: m.TelegramURL, TelegramLabel: m.TelegramLabel, RenewURL: m.RenewURL, CustomLines: linesOrEmpty(m.CustomLines),
 		Tagline: m.Tagline, Intro: m.Intro, DiscountBP: m.DiscountBP, DailyLimit: m.DailyLimit,
 		Balance:      cc.of(m.Balance),
-		Counts:       countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended, Unlinked: m.Counts.Unlinked},
+		Counts:       countsDTO{Pending: m.Counts.Pending, Live: m.Counts.Live, Expired: m.Counts.Expired, Ended: m.Counts.Ended},
 		GiftReleased: m.GiftReleased, GiftAny: m.GiftAny, StorefrontReleased: m.StorefrontReleased,
 	}
 	if m.Application != nil {
@@ -354,8 +347,8 @@ func (h *Handler) subscriptions(c *gin.Context) {
 	}
 	page, err := h.svc.Subscriptions(c.Request.Context(), subsvc.ResellerFilter{
 		Plan: c.Query("plan_id"), Kind: c.Query("kind"), Expiry: c.Query("expiry"), Q: c.Query("q"), State: c.Query("state"), Limit: limit, Offset: offset,
-		// 不认识的排序按默认（新开的在前）；account=none 只要还没账号的；shared=1 只要疑似分享的
-		Sort: c.Query("sort"), NoAccount: c.Query("account") == "none", Shared: c.Query("shared") == "1",
+		// 不认识的排序按默认（新开的在前）；shared=1 只要疑似分享的
+		Sort: c.Query("sort"), Shared: c.Query("shared") == "1",
 	})
 	if err != nil {
 		httpx.Fail(c, err)

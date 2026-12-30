@@ -29,7 +29,7 @@ const (
 	sweepPages = 10
 )
 
-var errNoAccount = errs.Newf(errs.Conflict, "这份订阅还没有账号，先点「补建账号」")
+var errNoAccount = errs.Newf(errs.Conflict, "这份订阅没有客户账号")
 
 // Sessions 是挂靠账号的登录会话读写面；*authsvc.Service 直接满足。
 type Sessions interface {

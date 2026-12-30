@@ -13,13 +13,12 @@ import { onScenarioChange } from './scenario.ts'
 //   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
 //   品牌名、TG 群、续费链接、自定义线路的保存在 reseller-settings.ts
 //   GET  /v1/me/reseller/plans-owned             名下分销订阅用过的套餐
-//   GET  /v1/me/reseller/subscriptions           列表（state / q / sort / expiry / account / shared / limit / offset）
+//   GET  /v1/me/reseller/subscriptions           列表（state / q / sort / expiry / shared / limit / offset）
 //   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要；…/:id/detail 详情（用量、挂靠账号、最近拉取）
 //   POST …/:id/password 改挂靠账号口令（空 = 随机）；POST …/:id/sessions/revoke 踢下线（204）
 //   GET  /v1/me/linked-subscription              客户账号看自己挂靠的分销订阅（演示账号没有，回 null）
 //   POST /v1/me/reseller/open|renew              批量开 / 续（幂等 reseller_open / reseller_renew）
 //   GET  /v1/me/reseller/stats                   统计 statsResponse（今天、近 7 天、本月、累计 + 近 30 天每天）
-//   POST /v1/me/reseller/accounts                给没挂靠账号的分销订阅补建账号 {created, remaining}
 //   GET  …/:id/destroy-preview、POST …/:id/destroy（幂等 reseller_destroy）、POST …/:id/rotate（幂等 reseller_rotate）
 // 演示账号缺省是 active 的分销商、总开关开着；名下三份固定 id 的分销订阅各演示一种退款情形（守卫 tests/mock-customer-reseller.test.ts）。
 // 只在假后端里：POST /v1/__mock/reseller {enabled?, status?: '' | 'active' | 'suspended' | 'pending' | 'rejected'} 切开关与身份，切场景复原。
@@ -112,8 +111,6 @@ export interface ResellerState {
   discountBP: number
   dailyLimit: number
   openedToday: number
-  /** 下一个挂靠账号编号 */
-  nextAccount: number
   /** 销毁退回流水（统计用） */
   refunds: { at: string; amount: number }[]
   application: Application | null
@@ -163,7 +160,6 @@ function seed(userId: string): ResellerState {
     discountBP: 2000,
     dailyLimit: 200,
     openedToday: 0,
-    nextAccount: 4,
     refunds: [{ at: iso(now - 5 * DAY_MS), amount: 1200 }],
     application: {
       id: '0193a000-0000-7000-8000-00000000a001',
@@ -253,19 +249,6 @@ const sources7d = (s: ResellerSub) => (!s.lastFetchedAt ? 0 : parseInt(s.id.slic
 /** 挂靠账号的 id：由订阅 id 换个前缀（假后端里只用来展示） */
 const accountId = (s: ResellerSub) => `0193b000${s.id.slice(8)}`
 
-export function linkAccounts(r: ResellerState, only?: readonly string[]): number {
-  let n = 0
-  for (const s of [...r.subs].reverse()) {
-    if (s.account || s.ended || n >= BATCH_MAX || (only && !only.includes(s.id))) continue
-    s.account = accountEmail(r.nextAccount++)
-    s.password = randomPassword()
-    n++
-  }
-  return n
-}
-
-const unlinkedOf = (r: ResellerState) => r.subs.filter((s) => !s.account && !s.ended).length
-
 export const unitPrice = (retail: number, bp: number) => Math.trunc((retail * (10000 - Math.min(Math.max(bp, 0), 9000))) / 10000)
 
 export const DISABLED = '分销暂未开放'
@@ -352,9 +335,8 @@ export const reseller: MockModule = {
       if (!(await gate(ctx))) return
       const r = rs(ctx.user.userId)
       const isReseller = r.status !== ''
-      const counts = { pending: 0, live: 0, expired: 0, ended: 0, unlinked: 0 }
+      const counts = { pending: 0, live: 0, expired: 0, ended: 0 }
       if (isReseller) for (const s of r.subs) counts[stateOf(s)]++
-      if (isReseller) counts.unlinked = unlinkedOf(r)
       ctx.send(200, {
         enabled: r.enabled,
         application: r.application,
@@ -420,7 +402,6 @@ export const reseller: MockModule = {
       if ((sort && !['new', 'expire', 'traffic'].includes(sort)) || (expiry && !['3', '7', '30', 'permanent'].includes(expiry))) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { filter: '筛选条件无效' })
       }
-      const noAccount = ctx.query.get('account') === 'none'
       const shared = ctx.query.get('shared') === '1'
       const now = mockNow()
       const soon = (s: ResellerSub) =>
@@ -433,7 +414,6 @@ export const reseller: MockModule = {
           (!q || s.id === q || s.label.includes(q) || s.account.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))) &&
           soon(s) &&
           (expiry !== 'permanent' || s.permanent) &&
-          (!noAccount || !s.account) &&
           (!shared || sources7d(s) > 5),
       )
       // r.subs 本来就是新开的在前；快到期：有期末的按期末升序，待激活、永久、停用的排最后；流量多：用量降序
@@ -529,7 +509,7 @@ export const reseller: MockModule = {
         const r = rs(ctx.user.userId)
         requireActive(r)
         const s = ownSub(r, ctx.params.id)
-        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅还没有客户账号')
+        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅没有客户账号')
         // 照 Go identity 的 setResellerAccountPassword：空的重新随机，填了的按登录口令规则（validatePassword，非管理员）校验，不去首尾空白
         const pw = typeof body.password === 'string' ? body.password : ''
         const problem = pw === '' ? null : passwordProblem(pw)
@@ -546,7 +526,7 @@ export const reseller: MockModule = {
         const r = rs(ctx.user.userId)
         requireActive(r)
         const s = ownSub(r, ctx.params.id)
-        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅还没有客户账号')
+        if (!s.account) throw new Refuse(409, 'conflict', '这份订阅没有客户账号')
         s.sessions = []
         return { status: 204 }
       })
@@ -594,7 +574,6 @@ export const reseller: MockModule = {
             })
           }
           r.openedToday += count
-          linkAccounts(r, ids)
           moveBalance(state, 'balance_hold', -total, `分销开通 ${count} 份`)
           return { status: 201, body: { subscription_ids: ids, unit_price: unit, total } }
         })
@@ -709,14 +688,6 @@ export const reseller: MockModule = {
       for (const s of r.subs) if (s.destroyedAt) add(s.destroyedAt, (t) => (t.destroyed += 1))
       ctx.send(200, { ...out, days })
     },
-
-    'POST /v1/me/reseller/accounts': (ctx) =>
-      run(() => {
-        const r = rs(ctx.user.userId)
-        requireActive(r)
-        const created = linkAccounts(r)
-        return { status: 200, body: { created, remaining: unlinkedOf(r) } }
-      }).then((res) => ctx.send(res.status, res.body)),
 
     // 只在假后端里：切分销总开关与演示账号的分销身份（'pending' / 'rejected' 是「还不是分销商、申请待审 / 被驳回」）
     'POST /v1/__mock/reseller': async (ctx) => {

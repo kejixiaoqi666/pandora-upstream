@@ -1,6 +1,6 @@
 package service
 
-// 分销中心列表的排序与快捷筛选：3 天内到期、还没账号、疑似分享（近 7 天成功、非运维拉取的不同来源超过 5 个），
+// 分销中心列表的排序与快捷筛选：3 天内到期、疑似分享（近 7 天成功、非运维拉取的不同来源超过 5 个），
 // 排序按快到期（待激活排最后）、按本期用量；非法排序 422。
 
 import (
@@ -72,10 +72,6 @@ func TestResellerQuickFiltersAndSort(t *testing.T) {
 	same("用量排序翻页", ids(ResellerFilter{Sort: "traffic", Limit: 1, Offset: 1}), a.ID)
 	same("3 天内到期", ids(ResellerFilter{Expiry: "3"}), a.ID)
 	same("3 天内到期叠加用量排序", ids(ResellerFilter{Expiry: "7", Sort: "traffic"}), a.ID)
-
-	acc := newUser(t, de.env, ctx)
-	de.exec(t, ctx, `UPDATE subscriptions SET account_user_id = ? WHERE id = ?`, acc, a.ID)
-	same("还没账号", ids(ResellerFilter{NoAccount: true}), c.ID, b.ID)
 
 	// b：近 7 天 6 个不同来源（成功）；a：6 个来源但都在 8 天前；c：6 个来源但是运维拉取或失败
 	fetch := func(sub uuid.UUID, n int, ago string, result string, ops bool) {

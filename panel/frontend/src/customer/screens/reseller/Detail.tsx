@@ -159,7 +159,7 @@ function Body({ item, d, active }: { item: ResellerItem; d: ResellerDetail; acti
             )}
           </>
         ) : (
-          <Line name="账号" value="还没有，可在列表上方「生成账号」" />
+          <Line name="账号" value="没有" />
         )}
       </dl>
 

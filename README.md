@@ -49,7 +49,7 @@ public HTTP     admin HTTP                          |
 | `pandora migrate manifest` | 打印内嵌迁移的清单（版本 文件名 sha256），不连库 |
 | `pandora migrate verify` | 只读对账：库里已执行的迁移是不是本程序的同一批（RUNBOOK 第 23 章） |
 | `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；出事时的自救：disable-captcha（关人机验证）、guard-reset（防御回到监控模式）、reset-2fa（关某个账号的两步验证）；一次性的数据修正：gateway-history、correct-recovered-refund（缺省只校验）。口令只从标准输入读 |
-| `pandora reseller …` | 分销维护：backfill-accounts、reset-passwords、sweep-expired |
+| `pandora reseller …` | 分销维护：reset-passwords、sweep-expired |
 | `pandora version` | 打印版本号与构建提交 |
 | `pandora dev …` | 只在开发构建（`-tags dev`）里有：seed、integrity，给 orb 里的开发环境灌种子数据 |
 | `pandora backup …` | 备份脚本用的本地工具：封条、核验、WebDAV 异地上传与签名清单 |

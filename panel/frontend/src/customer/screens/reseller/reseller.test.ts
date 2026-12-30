@@ -152,12 +152,11 @@ describe('reseller model', () => {
     expect(noLinksText([])).toBe('没有符合条件的订阅。')
   })
 
-  it('列表查询参数：缺省排序不带 sort；快捷筛选对到 expiry=3 / account=none / shared=1', () => {
+  it('列表查询参数：缺省排序不带 sort；快捷筛选对到 expiry=3 / shared=1', () => {
     const base = { state: '' as const, q: '', sort: 'new' as const, quick: '' as const }
     expect(listQuery(base)).toEqual({})
     expect(listQuery({ ...base, sort: 'traffic' })).toEqual({ sort: 'traffic' })
     expect(listQuery({ ...base, quick: 'soon' })).toEqual({ expiry: '3' })
-    expect(listQuery({ ...base, quick: 'noacct' })).toEqual({ account: 'none' })
     expect(listQuery({ ...base, state: 'live', q: 'x', quick: 'shared', sort: 'expire' })).toEqual({ state: 'live', q: 'x', shared: '1', sort: 'expire' })
   })
 

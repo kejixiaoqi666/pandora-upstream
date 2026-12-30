@@ -183,7 +183,6 @@ func (s *Service) Open(ctx context.Context, in OpenInput, reply func(Opened) (id
 	if err != nil {
 		return Opened{}, err
 	}
-	s.ensureOpenedAccounts(ctx, p.UserID, out.SubscriptionIDs)
 	return out, nil
 }
 

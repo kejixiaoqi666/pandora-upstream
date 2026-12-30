@@ -80,7 +80,7 @@ function LinkText({ item, className }: { item: ResellerItem; className?: string 
 function Email({ item, className }: { item: ResellerItem; className?: string }) {
   return (
     <span className={cn('block truncate text-label text-muted-foreground', className)} title={item.account_email || undefined}>
-      {item.account_email || '还没有客户账号'}
+      {item.account_email || '没有客户账号'}
     </span>
   )
 }

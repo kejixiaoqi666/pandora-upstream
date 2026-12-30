@@ -97,9 +97,6 @@ export const destroyPreviewSchema = z.object({
 })
 export type DestroyPreview = z.output<typeof destroyPreviewSchema>
 
-// POST v1/me/reseller/accounts（accountsResponse）：这次建了几个挂靠账号、还剩几份没挂（一次最多一批，剩的再点一次）
-export const accountsSchema = z.object({ created: z.number().int(), remaining: z.number().int() })
-
 // GET v1/me/reseller/stats（statsResponse）：按站点时区的自然日；金额整数分。days 是近 30 天（含今天），旧的在前，没数的日子全零
 // destroyed 是这段时间销毁的份数
 const statsTotalsSchema = z.object({ opened: z.number().int(), renewed: z.number().int(), spent: z.number().int(), refunded: z.number().int(), destroyed: z.number().int().default(0) })
