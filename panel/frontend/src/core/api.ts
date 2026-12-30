@@ -218,36 +218,49 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     if (usedToken !== null && current !== null && current !== usedToken) {
       return true
     }
-    let res: Response
-    const send = () =>
-      doFetch(resolveApiUrl('v1/auth/refresh', baseUrl()), {
-        method: 'POST',
-        headers: new Headers({ Accept: 'application/json' }),
-        credentials: 'same-origin',
-        cache: 'no-store',
-        signal,
-      })
-    try {
-      const boot = options.bootRefresh?.() ?? null
-      res = await (boot ? untilAborted(boot, signal) : send())
-      // 首帧前那次发出以后别的标签页换过人：它的令牌与顺带的套餐可能是上一个人的，整份丢掉，用当前的 cookie 再换一次
-      if (boot && options.bootRefreshStale?.()) res = await send()
-    } catch (cause) {
-      throw new ApiError({ status: 0, code: 'network_error', message: '网络连接失败，请检查网络后重试', cause })
+    const call = async (boot: Promise<Response> | null): Promise<Response> => {
+      try {
+        return await (boot
+          ? untilAborted(boot, signal)
+          : doFetch(resolveApiUrl('v1/auth/refresh', baseUrl()), {
+              method: 'POST',
+              headers: new Headers({ Accept: 'application/json' }),
+              credentials: 'same-origin',
+              cache: 'no-store',
+              signal,
+            }))
+      } catch (cause) {
+        throw new ApiError({ status: 0, code: 'network_error', message: '网络连接失败，请检查网络后重试', cause })
+      }
     }
-    if (res.ok) {
+    // 首帧前那次发出以后别的标签页换过人：它的令牌与顺带的首屏数据可能是上一个人的，整份丢掉，用当前的 cookie 再换一次。
+    // 响应头到了、正文还没读完时也会换人，所以读完正文再看一次。丢掉以后只换一次，最多两轮
+    let boot = options.bootRefresh?.() ?? null
+    const staleBoot = () => boot !== null && options.bootRefreshStale?.() === true
+    for (;;) {
+      const res = await call(boot)
+      if (staleBoot()) {
+        boot = null
+        continue
+      }
+      if (!res.ok) {
+        // 4xx（cookie 无效或被吊销、来源检查不过、没有这个接口）都是刷新被拒；
+        // 409（并发刷新 CAS 竞争）、429（面板或 nginx 限速）与 5xx 是暂时故障，抛给调用方、不清令牌
+        const error = await readError(res)
+        if (error.status === 409 || error.status === 429) throw error
+        if (error.status >= 400 && error.status < 500) return false
+        throw error
+      }
       const data = await parse(res, tokenResponseSchema)
+      if (staleBoot()) {
+        boot = null
+        continue
+      }
       const { me_subscriptions, pending_orders } = data
       if (me_subscriptions !== undefined || pending_orders !== undefined) options.onRefreshPreload?.({ me_subscriptions, pending_orders })
       tokens.set(data.access_token)
       return true
     }
-    // 4xx（cookie 无效或被吊销、来源检查不过、没有这个接口）都是刷新被拒；
-    // 409（并发刷新 CAS 竞争）、429（面板或 nginx 限速）与 5xx 是暂时故障，抛给调用方、不清令牌
-    const error = await readError(res)
-    if (error.status === 409 || error.status === 429) throw error
-    if (error.status >= 400 && error.status < 500) return false
-    throw error
   }
 
   async function refreshSession(usedToken: string | null): Promise<boolean> {

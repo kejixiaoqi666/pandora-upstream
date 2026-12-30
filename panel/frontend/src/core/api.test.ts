@@ -673,6 +673,29 @@ describe('refreshSession', () => {
     expect(env.calls.filter(isRefreshCall)).toHaveLength(1)
   })
 
+  // 响应头已到、正文还在路上时别的标签页换了人：读完正文再看一次，上一个人的令牌和待支付单都不能进本页
+  it('drops the early refresh when another tab switched accounts while its body was still arriving', async () => {
+    const seen: unknown[] = []
+    let stale = false
+    const old = json(200, { access_token: 'tok-A', token_type: 'Bearer', expires_in: 900, pending_orders: { owner: 'A' } })
+    const slowBody = Object.assign(old, {
+      text: async () => {
+        const body = await Response.prototype.text.call(old)
+        stale = true
+        return body
+      },
+    })
+    const env = setup([refreshOk('tok-B')], {
+      bootRefresh: () => Promise.resolve(slowBody),
+      bootRefreshStale: () => stale,
+      onRefreshPreload: (p) => seen.push(p.pending_orders),
+    }, null)
+    expect(await env.client.refreshSession()).toBe(true)
+    expect(seen).toEqual([])
+    expect(env.tokens.get()).toBe('tok-B')
+    expect(env.calls.filter(isRefreshCall)).toHaveLength(1)
+  })
+
   it('reads the early refresh with the same rules: a rejected cookie signs out, a failed fetch is network_error', async () => {
     const rejected = setup([], { bootRefresh: () => Promise.resolve(envelope(401, 'unauthorized')) }, null)
     expect(await rejected.client.refreshSession()).toBe(false)
