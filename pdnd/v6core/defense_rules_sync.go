@@ -328,6 +328,8 @@ func (e *Engine) prepareDefenseArgs(tag, dir string, args []string, skipDefense 
 	now := time.Now()
 	dm := e.defenseMgr()
 	var pinHex string
+	var settings core.PanelDefenseSettings
+	var hasSettings bool
 	var snapEnv []byte
 	var snapSeq uint64
 	var deltas [][]byte
@@ -340,6 +342,9 @@ func (e *Engine) prepareDefenseArgs(tag, dir string, args []string, skipDefense 
 		}
 		if c.pubHex != "" && pinHex == "" {
 			pinHex = c.pubHex
+		}
+		if c.hasSettings && !hasSettings {
+			settings, hasSettings = c.settings, true
 		}
 		if !c.enforceRulesEnabledAt(now) {
 			enforceRules = false
@@ -354,6 +359,16 @@ func (e *Engine) prepareDefenseArgs(tag, dir string, args []string, skipDefense 
 		}
 	}
 	dm.mu.Unlock()
+	if hasSettings && supportsDefenseLevels(e.opts.BinPath) {
+		levels := []string{settings.Level2, settings.Level3, settings.Level4, settings.Level5}
+		enforceRules = !skipDefense
+		for _, level := range levels {
+			if !skipDefense && effectiveDefenseMode(settings.Mode, level) != "off" {
+				enforceRules = true
+				break
+			}
+		}
+	}
 
 	bundlePath := filepath.Join(dir, defenseBundleFilename)
 	shouldWrite := enforceRules && canReplay && len(snapEnv) > 0
@@ -369,6 +384,18 @@ func (e *Engine) prepareDefenseArgs(tag, dir string, args []string, skipDefense 
 		snapSeq = 0
 	}
 	out := append([]string(nil), args...)
+	levelsPath := filepath.Join(dir, "defense_levels.tab")
+	if supportsDefenseLevels(e.opts.BinPath) && hasSettings {
+		levels := fmt.Sprintf("L2=%s\nL3=%s\nL4=%s\nL5=%s\n",
+			effectiveDefenseMode(settings.Mode, settings.Level2), effectiveDefenseMode(settings.Mode, settings.Level3),
+			effectiveDefenseMode(settings.Mode, settings.Level4), effectiveDefenseMode(settings.Mode, settings.Level5))
+		if _, err := WriteSecretFileAtomic(dir, "defense_levels.tab", []byte(levels)); err != nil {
+			return defenseLaunchPlan{}, fmt.Errorf("write defense levels: %s", sanitizeFileErr(err))
+		}
+		out = append(out, "--defense-levels-file", levelsPath)
+	} else {
+		_ = os.Remove(levelsPath)
+	}
 	out = append(out,
 		"--defense-telemetry",
 		"--defense-telemetry-interval-s", defenseTelemetryIntervalSec,

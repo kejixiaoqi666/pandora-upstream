@@ -220,6 +220,8 @@ func (s *Server) onDefenseRules(d *nodev1.DefenseRules) {
 			"命中来源数", breaker.Hits, "近期认证成功的来源数", breaker.Sources, "命中来源所在网段", maskedNetworks(breaker.Sample))
 	case err != nil:
 		s.log.Warn("面板下发的规则包被拒收，旧规则保持不变", "key_id", d.GetKeyId(), "err", err)
+	case len(d.GetBundle()) > 0 && res.Rules == 0:
+		s.log.Warn("面板防御规则仅缓存，未下发子进程（当前子进程不支持按级别加载）", "seq", res.Seq)
 	case len(d.GetBundle()) > 0:
 		s.log.Info("已应用面板的防御规则", "seq", res.Seq, "规则数", res.Rules, "新增", res.Added, "删除", res.Removed)
 	}

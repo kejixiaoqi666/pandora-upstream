@@ -2,17 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/aegispanel/nodeagent/core"
+	nativekernel "github.com/aegispanel/nodeagent/kernel"
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
 	"github.com/aegispanel/nodeagent/v6core"
@@ -29,8 +33,9 @@ func resolveV6Bin(cliFlag string) string {
 	return strings.TrimSpace(os.Getenv(EnvV6Bin))
 }
 
-func v6SessionFeatures() []string {
-	return []string{
+// v6SessionFeatures 只声明 V6 编排层确实接线的能力；升级和访问留证按本机实现动态声明。
+func v6SessionFeatures(up node.Upgrader) []string {
+	features := []string{
 		panel.FeatureUsersDelta,
 		panel.FeatureCertACME,
 		panel.FeatureHy2Hop,
@@ -40,6 +45,13 @@ func v6SessionFeatures() []string {
 		panel.FeatureListenIP,
 		panel.FeatureDefense,
 	}
+	if up != nil {
+		features = append(features, panel.FeatureUpgrade, panel.FeatureRevert, panel.FeatureUpgradePreflight)
+	}
+	if accessFeatureOn() {
+		features = append(features, panel.FeatureAccess)
+	}
+	return features
 }
 
 func v6SelfCheck(bin string) error {
@@ -89,6 +101,8 @@ func initV6Tenant(
 	t *tenant,
 	engine core.Core,
 	binSHA string,
+	up node.Upgrader,
+	process func() *nodev1.ProcessHealth,
 	newSession func(panel.SessionOptions) (*panel.Session, error),
 ) (*panel.Session, error) {
 	var nodeCerts node.CertManager
@@ -100,6 +114,7 @@ func initV6Tenant(
 		Kernel:   kernelFor(engine, t.view),
 		Logger:   t.log,
 		CacheDir: t.spec.StateDir,
+		Upgrader: up,
 		Certs:    nodeCerts,
 	})
 	if err := t.srv.SetDrainDir(t.drainDir()); err != nil {
@@ -112,16 +127,48 @@ func initV6Tenant(
 		Identity:     t.identity,
 		AgentVersion: buildVersion,
 		BinarySHA256: binSHA,
-		Features:     v6SessionFeatures(),
+		Features:     v6SessionFeatures(up),
 		Applied:      t.srv.Applied,
 		RuleSets:     t.srv.RuleSetsHave,
-		Logger:       t.log,
+		Process:      process,
+			Logger:       t.log,
 	})
 	if err != nil {
 		return nil, err
 	}
 	t.srv.Start()
 	return sess, nil
+}
+
+// v6ProcessHealth 读取由主流程维护的进程健康快照，避免 V6 分支绕过 Hello 的 process 字段。
+// 主流程已经负责启动标记与退出记录，这里只提供并发安全的只读视图。
+type v6ProcessHealth struct {
+	path string
+}
+
+func (h v6ProcessHealth) Hello() *nodev1.ProcessHealth {
+	out := &nodev1.ProcessHealth{}
+	data, err := os.ReadFile(h.path)
+	if err != nil {
+		return out
+	}
+	var state processState
+	if json.Unmarshal(data, &state) != nil {
+		return out
+	}
+	cut := time.Now().Add(-exitWindow).Unix()
+	out.StartedUnix = state.Started
+	for _, at := range state.Exits {
+		if at >= cut {
+			out.UncleanExits_24H++
+		}
+	}
+	if state.LastAt >= cut {
+		out.LastExitUnix = state.LastAt
+		out.LastExitReason = state.LastReason
+		out.LastExitDetail = state.LastDetail
+	}
+	return out
 }
 
 func runV6(cfg *config, bin string, cliWorkers string, cliPin *bool, log *slog.Logger) error {
@@ -133,9 +180,22 @@ func runV6(cfg *config, bin string, cliWorkers string, cliPin *bool, log *slog.L
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := engine.Start(ctx); err != nil {
-		return fmt.Errorf("\u542f\u52a8 V6 \u5185\u6838\u5931\u8d25: %w", err)
+		return fmt.Errorf("启动 V6 内核失败: %w", err)
 	}
 	defer engine.Close()
+	// V6 数据面由外部进程承载；NativeCore 仍负责本机 defense.json 的内核防火墙与访问留证。
+	controlKernel := nativekernel.NewNativeCoreWithLogger(nil, log)
+	if err := controlKernel.Start(ctx); err != nil {
+		log.Warn("V6 本机防御辅助内核不可用，继续运行外部数据面", "err", err)
+	} else {
+		defer controlKernel.Close()
+		if defenseConfigPath != "" {
+			go nativekernel.WatchDefenseConfig(ctx, defenseConfigPath, 15*time.Second, log)
+		}
+		stopAccess := startAccess(ctx, controlKernel, cfg, log)
+		defer stopAccess()
+		go controlKernel.RunKernelFirewall(ctx, log)
+	}
 	tenants, err := loadTenantIdentities(cfg.panelSpecs(), log)
 	if err != nil {
 		return err
@@ -159,13 +219,20 @@ func runV6(cfg *config, bin string, cliWorkers string, cliPin *bool, log *slog.L
 		engine.SetCertSource(src)
 	}
 	binSHA := binarySHA256()
+	env := currentUpgradeEnv()
+	upgrader := newUpgrader(cfg, env, binSHA, func() bool { return false }, log)
+	process := v6ProcessHealth{path: filepath.Join(cfg.stateDir(), processDirName, "state.json")}
 	sessCtx, sessCancel := context.WithCancel(context.Background())
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	defer sessCancel()
 	defer loopCancel()
 	var targets []shutdownTarget
 	for _, t := range tenants {
-		sess, sessErr := initV6Tenant(t, engine, binSHA, panel.NewSession)
+		var up node.Upgrader
+		if t.spec.Primary {
+			up = upgrader
+		}
+		sess, sessErr := initV6Tenant(t, engine, binSHA, up, process.Hello, panel.NewSession)
 		if sessErr != nil {
 			if !multi {
 				return sessErr
@@ -180,7 +247,7 @@ func runV6(cfg *config, bin string, cliWorkers string, cliPin *bool, log *slog.L
 		targets = append(targets, shutdownTarget{name: t.spec.Name, srv: t.srv, loopDone: t.loopDone, view: t.view, drainDir: t.drainDir()})
 	}
 	if len(targets) == 0 {
-		return errors.New("\u6ca1\u6709\u4e00\u4e2a\u9762\u677f\u7684\u4f1a\u8bdd\u5efa\u5f97\u8d77\u6765")
+		return errors.New("没有一个面板的会话建得起来")
 	}
 	<-ctx.Done()
 	loopCancel()

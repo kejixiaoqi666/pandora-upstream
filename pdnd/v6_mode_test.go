@@ -28,11 +28,11 @@ import (
 
 func TestV6SessionFeaturesExact(t *testing.T) {
 	want := []string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureHy2Hop, panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureListenIP, panel.FeatureDefense}
-	if got := v6SessionFeatures(); !slices.Equal(got, want) {
+	if got := v6SessionFeatures(nil); !slices.Equal(got, want) {
 		t.Fatalf("features=%v", got)
 	}
 	for _, unsupported := range []string{panel.FeatureFrawMedia, panel.FeatureBandwidthLimit, panel.FeatureConnLimit, panel.FeatureSniff, panel.FeatureRuleSets, panel.FeatureOutboundGroup, panel.FeatureUpgrade} {
-		if slices.Contains(v6SessionFeatures(), unsupported) {
+		if slices.Contains(v6SessionFeatures(nil), unsupported) {
 			t.Fatalf("unsupported feature advertised: %s", unsupported)
 		}
 	}
@@ -257,7 +257,7 @@ func TestInitV6TenantDoesNotStartCacheOnSessionFailure(t *testing.T) {
 		log:      slog.New(slog.DiscardHandler),
 	}
 	wantErr := errors.New("session boom")
-	if _, err := initV6Tenant(ten, kernel, "sha", func(panel.SessionOptions) (*panel.Session, error) {
+	if _, err := initV6Tenant(ten, kernel, "sha", nil, nil, func(panel.SessionOptions) (*panel.Session, error) {
 		return nil, wantErr
 	}); !errors.Is(err, wantErr) {
 		t.Fatalf("expected session error, got %v", err)
