@@ -74,8 +74,10 @@ run() {
     while IFS=$'\t' read -r _ _ key _ _ _ id; do
       # 按 id 删：按键删会把别的 ref 下同名的缓存一起删掉
       if ! gh cache delete "$id" -R "$repo" >/dev/null 2>"$tmp/err"; then
-        if grep -q 'not found\|404' "$tmp/err"; then
-          echo "已经不在了（可能刚被 GitHub 淘汰）：$key"
+        # gh 2.x 报「X Could not find a cache matching <id>」；面板与节点端两个 workflow 的清理 job 同时跑，
+        # 另一边先删掉了同一份也是这句（12-28 dev 因此红过一次）
+        if grep -qiE 'not found|could not find a cache matching|HTTP 404' "$tmp/err"; then
+          echo "已经不在了（另一边的清理刚删掉，或刚被 GitHub 淘汰）：$key"
         else
           echo "::error::删除失败：$key（id $id）：$(cat "$tmp/err")"
           failed=$((failed + 1))

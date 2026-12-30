@@ -76,3 +76,22 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 echo "cache-gc test: ok（$(wc -l < "$T/plan.tsv") 条）"
+
+# run：要删的那份已被另一边的清理 job 删掉（gh 回「Could not find a cache matching」）不算失败；别的删除错误照样失败
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "cache list") jq '[.[] | select(.id == 120 or .id == 218)]' "$CACHES" ;;
+  "cache delete") echo "$DELETE_ERR" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/gh"
+gc_run() { PATH="$T/bin:$PATH" CACHES="$T/caches.json" DELETE_ERR="$1" GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY="$T/summary" bash "$HERE/cache-gc.sh" run > "$T/run.out" 2>&1; }
+if ! gc_run "X Could not find a cache matching 218 in o/r"; then
+  echo "cache-gc test: FAIL（另一边已删掉的缓存被当成删除失败）" >&2; cat "$T/run.out" >&2; exit 1
+fi
+if gc_run "HTTP 403: Resource not accessible by integration"; then
+  echo "cache-gc test: FAIL（无权删除没有报错）" >&2; cat "$T/run.out" >&2; exit 1
+fi
+echo "cache-gc test: run ok"
