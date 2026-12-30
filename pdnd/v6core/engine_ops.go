@@ -64,6 +64,10 @@ func (e *Engine) commitTraffic(tag string, epoch uint64, snapshot trafficSnapsho
 	if snapshot.SourceID != "" || state.workerDecision.Effective <= 1 {
 		lastSeen, ended := ensureTrafficMaps(state, snapshot.SourceID)
 		for _, row := range snapshot.Rows {
+			if row.UID == 0 || row.UID > probeWireUID {
+				e.logger.Warn("v6 traffic invalid uid dropped", "tag", tag, "uid", row.UID)
+				continue
+			}
 			if prevEnded, ok := ended[row.UID]; ok && prevEnded == row.Gen {
 				continue
 			}
@@ -77,7 +81,7 @@ func (e *Engine) commitTraffic(tag string, epoch uint64, snapshot trafficSnapsho
 			case row.Gen > previous.gen:
 				up, down = row.Up, row.Down
 			case row.Up < previous.up || row.Down < previous.down:
-				e.logger.Warn("v6 traffic counter regressed", "tag", tag, "uid", row.UID)
+				e.logger.Warn("v6 traffic counter regressed", "tag", tag, "uid", unmapWireUIDToPanel(row.UID))
 				continue
 			default:
 				up, down = row.Up-previous.up, row.Down-previous.down
@@ -90,6 +94,10 @@ func (e *Engine) commitTraffic(tag string, epoch uint64, snapshot trafficSnapsho
 		}
 	} else {
 		for _, row := range snapshot.Rows {
+			if row.UID == 0 || row.UID > probeWireUID {
+				e.logger.Warn("v6 traffic invalid uid dropped", "tag", tag, "uid", row.UID)
+				continue
+			}
 			e.commitAnonMultiWorkerRow(state, snapshot.Seq, row)
 		}
 	}
@@ -132,12 +140,16 @@ func addPendingTraffic(state *inboundState, uid, up, down uint64) {
 	if up == 0 && down == 0 {
 		return
 	}
+	if uid == 0 || uid > probeWireUID {
+		return
+	}
 	if state.pending == nil {
 		state.pending = make(map[uint64]core.UserTraffic)
 	}
+	panelID := unmapWireUIDToPanel(uid)
 	traffic := state.pending[uid]
-	traffic.ID = int64(uid)
-	if user, ok := state.byID[int64(uid)]; ok {
+	traffic.ID = panelID
+	if user, ok := state.byID[panelID]; ok {
 		traffic.ChainCode, traffic.ChainGroup = user.ChainCode, user.ChainGroup
 	}
 	traffic.Upload = saturatingAdd(traffic.Upload, up)
@@ -220,7 +232,7 @@ func (e *Engine) commitAnonMultiWorkerRow(state *inboundState, seq uint64, row t
 		state.anonSlots[row.UID] = append(slots, slot)
 		up, down = row.Up, row.Down
 	} else {
-		e.logger.Warn("v6 multi-worker traffic counter regressed", "tag", state.tag, "uid", row.UID)
+		e.logger.Warn("v6 multi-worker traffic counter regressed", "tag", state.tag, "uid", unmapWireUIDToPanel(row.UID))
 		return
 	}
 	addPendingTraffic(state, row.UID, up, down)
@@ -279,13 +291,17 @@ func (e *Engine) ensureCarryLocked(tag string) map[uint64]core.UserTraffic {
 }
 func mergeOnlineSnapshot(dst map[int64]map[string]struct{}, rows []onlineSnapshotRow) {
 	for _, row := range rows {
-		if row.UID <= 0 || row.Device == "" {
+		if row.UID == 0 || row.UID <= -2 || row.Device == "" {
 			continue
 		}
-		if dst[row.UID] == nil {
-			dst[row.UID] = make(map[string]struct{})
+		panelUID := row.UID
+		if panelUID > 0 {
+			panelUID = unmapWireUIDToPanel(uint64(panelUID))
 		}
-		dst[row.UID][row.Device] = struct{}{}
+		if dst[panelUID] == nil {
+			dst[panelUID] = make(map[string]struct{})
+		}
+		dst[panelUID][row.Device] = struct{}{}
 	}
 }
 

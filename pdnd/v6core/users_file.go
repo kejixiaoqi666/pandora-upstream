@@ -299,6 +299,37 @@ func allZero(value []byte) bool {
 	}
 	return true
 }
+const (
+	// probePanelUID 是面板侧保留的特殊用户 ID（如探测账号），写入 V6 users.tab 时映射为确定性正整数 ID。
+	probePanelUID int64 = -1
+	// probeWireUID 是 probePanelUID 在 V6 users.tab 与子进程事件中的确定性保留 ID。
+	// 取 math.MaxInt64 可同时满足正整数线协议 ID、Go int64 非负与 stderr 解析上界。
+	probeWireUID uint64 = math.MaxInt64
+)
+
+// mapUserIDToWire 将面板用户 ID 映射为写入 V6 users.tab 的正整数 ID。
+// 仅放行 uid > 0（且不与 probeWireUID 碰撞）和 uid == -1；严格拒绝 uid == 0 与 uid <= -2。
+func mapUserIDToWire(panelUID int64) (uint64, error) {
+	switch {
+	case panelUID == probePanelUID:
+		return probeWireUID, nil
+	case panelUID == 0 || panelUID <= -2:
+		return 0, fmt.Errorf("user %d has invalid id", panelUID)
+	case uint64(panelUID) == probeWireUID:
+		return 0, fmt.Errorf("user %d collides with reserved id mapping for uid=%d", panelUID, probePanelUID)
+	default:
+		return uint64(panelUID), nil
+	}
+}
+
+// unmapWireUIDToPanel 将 V6 子进程上报的 wire user_id 逆映射回面板用户 ID。
+func unmapWireUIDToPanel(wireUID uint64) int64 {
+	if wireUID == probeWireUID {
+		return probePanelUID
+	}
+	return int64(wireUID)
+}
+
 func PartitionUsers(users []core.User) PartitionedUsers {
 	out := PartitionedUsers{Accepted: make([]core.User, 0, len(users)), Rejected: make([]RejectedUser, 0)}
 	for _, u := range users {
@@ -306,8 +337,10 @@ func PartitionUsers(users []core.User) PartitionedUsers {
 		if u.ChainCode != 0 {
 			reasons = append(reasons, "chain_code_unsupported")
 		}
-		if u.ID <= 0 {
+		if u.ID == 0 || u.ID <= -2 {
 			reasons = append(reasons, "id_non_positive")
+		} else if u.ID > 0 && uint64(u.ID) == probeWireUID {
+			reasons = append(reasons, "id_reserved_collision")
 		}
 		if u.DeviceLimit < 0 {
 			reasons = append(reasons, "device_limit_negative")
@@ -342,8 +375,8 @@ func PartitionUsers(users []core.User) PartitionedUsers {
 }
 
 func validUser(u core.User) error {
-	if u.ID <= 0 {
-		return fmt.Errorf("user %d has invalid id", u.ID)
+	if _, err := mapUserIDToWire(u.ID); err != nil {
+		return err
 	}
 	if strings.TrimSpace(u.UUID) == "" {
 		return fmt.Errorf("user %d has empty uuid", u.ID)
@@ -373,27 +406,43 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 	if spec.UsersProto == UsersProtoSSClassicAES128 && len(users) == 0 && spec.ClassicPassword != "" {
 		users = []core.User{{ID: 1, UUID: spec.ClassicPassword}}
 	}
+	type mappedUser struct {
+		user   core.User
+		wireID uint64
+	}
 	sorted := append([]core.User(nil), users...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	seen := make(map[string]bool, len(sorted))
 	seenID := make(map[int64]struct{}, len(sorted))
+	seenWireID := make(map[uint64]struct{}, len(sorted))
+	mapped := make([]mappedUser, 0, len(sorted))
 	for _, u := range sorted {
 		if e := validUser(u); e != nil {
+			return nil, nil, e
+		}
+		wireID, e := mapUserIDToWire(u.ID)
+		if e != nil {
 			return nil, nil, e
 		}
 		if _, exists := seenID[u.ID]; exists {
 			return nil, nil, fmt.Errorf("v6core: duplicate user id %d", u.ID)
 		}
+		if _, exists := seenWireID[wireID]; exists {
+			return nil, nil, fmt.Errorf("v6core: duplicate mapped user id %d", wireID)
+		}
 		seenID[u.ID] = struct{}{}
+		seenWireID[wireID] = struct{}{}
 		key := strings.ToLower(u.UUID)
 		if seen[key] {
 			return nil, nil, fmt.Errorf("v6core: duplicate user credential")
 		}
 		seen[key] = true
+		mapped = append(mapped, mappedUser{user: u, wireID: wireID})
 	}
+	sort.Slice(mapped, func(i, j int) bool { return mapped[i].wireID < mapped[j].wireID })
 	var b bytes.Buffer
 	b.WriteString("# v6-users-file\n")
-	secrets := make([]string, 0, len(sorted)+1)
+	secrets := make([]string, 0, len(mapped)+1)
 	line := func(parts ...string) { b.WriteString(strings.Join(parts, "\t")); b.WriteByte('\n') }
 	switch spec.UsersProto {
 	case UsersProtoSS2022AES:
@@ -405,22 +454,25 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 		}
 		line("server", "psk", spec.SS2022ServerB64)
 		secrets = append(secrets, spec.SS2022ServerB64)
-		for _, u := range sorted {
+		for _, m := range mapped {
+			u := m.user
 			sum := sha256.Sum256([]byte("pandora/ss2022/user-psk/v1\x00" + strings.ToLower(u.UUID)))
 			psk := base64.StdEncoding.EncodeToString(sum[:spec.SS2022KeyLen])
-			line("user", fmt.Sprintf("%d", u.ID), "psk", psk)
+			line("user", strconv.FormatUint(m.wireID, 10), "psk", psk)
 			secrets = append(secrets, psk)
 		}
 	case UsersProtoTUIC:
-		for _, u := range sorted {
-			id := fmt.Sprintf("%d", u.ID)
+		for _, m := range mapped {
+			u := m.user
+			id := strconv.FormatUint(m.wireID, 10)
 			line("user", id, "uuid", u.UUID)
 			line("user", id, "password", u.UUID)
 			secrets = append(secrets, u.UUID)
 		}
 	case UsersProtoVLESS:
-		for _, u := range sorted {
-			id := fmt.Sprintf("%d", u.ID)
+		for _, m := range mapped {
+			u := m.user
+			id := strconv.FormatUint(m.wireID, 10)
 			if spec.VLESSFlow != "" {
 				line("user", id, "uuid", u.UUID, spec.VLESSFlow)
 			} else {
@@ -429,44 +481,50 @@ func RenderUsersFile(spec *TranslatedInbound, users []core.User) ([]byte, []stri
 			secrets = append(secrets, u.UUID)
 		}
 	case UsersProtoVMess:
-		for _, u := range sorted {
+		for _, m := range mapped {
+			u := m.user
 			if !uuidPattern.MatchString(u.UUID) || len(u.UUID) != 36 {
 				return nil, nil, fmt.Errorf("v6core: invalid vmess uuid")
 			}
-			line("user", fmt.Sprintf("%d", u.ID), "uuid", u.UUID)
+			line("user", strconv.FormatUint(m.wireID, 10), "uuid", u.UUID)
 			secrets = append(secrets, u.UUID)
 		}
 	case UsersProtoAnyTLS, UsersProtoTrojan, UsersProtoHysteria2, UsersProtoHY3, UsersProtoFless, UsersProtoFraw, UsersProtoTsubasa, UsersProtoSSClassicAES128:
-		for _, u := range sorted {
-			line("user", fmt.Sprintf("%d", u.ID), "password", u.UUID)
+		for _, m := range mapped {
+			u := m.user
+			line("user", strconv.FormatUint(m.wireID, 10), "password", u.UUID)
 			secrets = append(secrets, u.UUID)
 		}
 	case UsersProtoSOCKS, UsersProtoHTTP:
-		for _, u := range sorted {
+		for _, m := range mapped {
+			u := m.user
 			if strings.ContainsRune(u.UUID, ':') || len(u.UUID) > 128 {
 				return nil, nil, fmt.Errorf("v6core: invalid proxy user credential")
 			}
-			line("user", fmt.Sprintf("%d", u.ID), "password", u.UUID+":"+u.UUID)
+			line("user", strconv.FormatUint(m.wireID, 10), "password", u.UUID+":"+u.UUID)
 			secrets = append(secrets, u.UUID, u.UUID+":"+u.UUID, base64.StdEncoding.EncodeToString([]byte(u.UUID+":"+u.UUID)))
 		}
 	case UsersProtoNaive:
-		for _, u := range sorted {
+		for _, m := range mapped {
+			u := m.user
 			if strings.ContainsRune(u.UUID, ':') {
 				return nil, nil, fmt.Errorf("v6core: naive user credential must not contain ':'")
 			}
-			line("user", fmt.Sprintf("%d", u.ID), "password", u.UUID+":"+u.UUID)
+			line("user", strconv.FormatUint(m.wireID, 10), "password", u.UUID+":"+u.UUID)
 			secrets = append(secrets, u.UUID, u.UUID+":"+u.UUID)
 		}
 	case UsersProtoMieru:
-		for _, u := range sorted {
-			line("user", fmt.Sprintf("%d", u.ID), "mieru", u.UUID, u.UUID)
+		for _, m := range mapped {
+			u := m.user
+			line("user", strconv.FormatUint(m.wireID, 10), "mieru", u.UUID, u.UUID)
 			secrets = append(secrets, u.UUID)
 		}
 	default:
 		return nil, nil, fmt.Errorf("v6core: unsupported users protocol")
 	}
-	for _, u := range sorted {
-		id := fmt.Sprintf("%d", u.ID)
+	for _, m := range mapped {
+		u := m.user
+		id := strconv.FormatUint(m.wireID, 10)
 		if u.DeviceLimit > 0 {
 			line("limit", id, "devices", fmt.Sprintf("%d", u.DeviceLimit))
 		}
