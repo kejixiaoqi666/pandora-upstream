@@ -139,6 +139,56 @@ func TestRedactorClientIPMasking(t *testing.T) {
 			in:   "code=999.0.1.2",
 			want: "code=999.0.1.2",
 		},
+		{
+			name: "ipv6_suffix_error_hex_prefix",
+			in:   "peer=2001:db8:abcd:ef01::9:error",
+			want: "peer=2001:db8:abcd::/48:error",
+		},
+		{
+			name: "ipv6_suffix_expired",
+			in:   "peer=2001:db8:abcd:ef01::9:expired",
+			want: "peer=2001:db8:abcd::/48:expired",
+		},
+		{
+			name: "ipv6_suffix_eof",
+			in:   "peer=2001:db8:abcd:ef01::9:eof",
+			want: "peer=2001:db8:abcd::/48:eof",
+		},
+		{
+			name: "ipv6_suffix_failed_and_closed",
+			in:   "a=2001:db8:abcd:ef01::9:failed b=2001:db8:abcd:ef01::9:closed c=2001:db8:abcd:ef01::9:aborted",
+			want: "a=2001:db8:abcd::/48:failed b=2001:db8:abcd::/48:closed c=2001:db8:abcd::/48:aborted",
+		},
+		{
+			name: "ipv6_suffix_bad_underscore_word",
+			in:   "peer=2001:db8:abcd:ef01::9:bad_req",
+			want: "peer=2001:db8:abcd::/48:bad_req",
+		},
+		{
+			name: "ipv6_full_8_groups_suffix_error",
+			in:   "peer=2001:db8:abcd:ef01:1234:5678:9abc:def0:error",
+			want: "peer=2001:db8:abcd::/48:error",
+		},
+		{
+			name: "ipv6_key_prefix_and_suffix_error",
+			in:   "peer:2001:db8:abcd:ef01::9:error",
+			want: "peer:2001:db8:abcd::/48:error",
+		},
+		{
+			name: "ipv6_pure_hex_tail_bad_masked_whole",
+			in:   "peer=2001:db8:abcd:ef01::9:bad",
+			want: "peer=2001:db8:abcd::/48",
+		},
+		{
+			name: "ipv6_pure_cafe_not_split",
+			in:   "peer=2001:db8:abcd:ef01::cafe",
+			want: "peer=2001:db8:abcd::/48",
+		},
+		{
+			name: "ipv6_loopback_with_suffix_preserved",
+			in:   "peer=::1:error",
+			want: "peer=::1:error",
+		},
 	}
 
 	for _, tc := range cases {
