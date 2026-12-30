@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/aegispanel/nodeagent/core"
 	nativekernel "github.com/aegispanel/nodeagent/kernel"
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
 	"github.com/aegispanel/nodeagent/v6core"
+	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 )
 
 // EnvV6Bin 是单机灰度启用 V6 rn_server_bin 的可选环境变量（配合 systemd EnvironmentFile=-/etc/pandora-native/v6.env）。
@@ -131,7 +131,7 @@ func initV6Tenant(
 		Applied:      t.srv.Applied,
 		RuleSets:     t.srv.RuleSetsHave,
 		Process:      process,
-			Logger:       t.log,
+		Logger:       t.log,
 	})
 	if err != nil {
 		return nil, err

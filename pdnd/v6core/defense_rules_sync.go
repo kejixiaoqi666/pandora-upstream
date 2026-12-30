@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeapi/defrules"
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"google.golang.org/protobuf/proto"
@@ -361,7 +362,7 @@ func (e *Engine) prepareDefenseArgs(tag, dir string, args []string, skipDefense 
 	dm.mu.Unlock()
 	if hasSettings && supportsDefenseLevels(e.opts.BinPath) {
 		levels := []string{settings.Level2, settings.Level3, settings.Level4, settings.Level5}
-		enforceRules = !skipDefense
+		enforceRules = false
 		for _, level := range levels {
 			if !skipDefense && effectiveDefenseMode(settings.Mode, level) != "off" {
 				enforceRules = true
