@@ -3,8 +3,8 @@ import { Reorder } from 'motion/react-m'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { DUR, EASE } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { copyTabText, isExpiredNow } from '../common/card-text'
-import { isLow, type Naming } from '../common/purchase'
+import { copyTabText } from '../common/card-text'
+import type { Naming } from '../common/purchase'
 import type { Subscription } from '../common/subscriptions'
 import { movedTo } from './logic'
 
@@ -151,9 +151,7 @@ function Tab(props: {
     window.addEventListener('pointercancel', end)
   }
 
-  const expired = isExpiredNow(sub, now)
-  // 链接暂停的也点一下，不点开那一份就看不到暂停提示
-  const warn = expired || isLow(sub) || !!sub.paused_by
+  const { text, warn } = copyTabText(sub, now)
 
   return (
     <Reorder.Item
@@ -187,11 +185,8 @@ function Tab(props: {
         lifted && 'cursor-grabbing bg-card shadow-(--shadow-segment)',
       )}
     >
-      <b className={cn('flex items-center gap-2 font-semibold transition-colors group-hover:text-foreground', selected && 'text-foreground')}>
-        <span className="min-w-0 truncate">{name}</span>
-        {warn && <i aria-hidden="true" className="size-[7px] flex-none rounded-full bg-(--warn)" />}
-      </b>{' '}
-      <small className="text-label">{copyTabText(sub, now)}</small>
+      <b className={cn('truncate font-semibold transition-colors group-hover:text-foreground', selected && 'text-foreground')}>{name}</b>{' '}
+      <small className={cn('text-label', warn && 'text-warn')}>{text}</small>
       <span aria-hidden="true" className={cn('absolute inset-x-3 bottom-0 h-0.5 bg-(--link) transition-opacity', selected ? 'opacity-100' : 'opacity-0')} />
     </Reorder.Item>
   )

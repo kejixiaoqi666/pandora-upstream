@@ -245,15 +245,19 @@ export function goneHelp(sub: Pick<Subscription, 'renewable' | 'plan_kind' | 'st
 // 多份切换条（样稿 .copies .cp）
 // ---------------------------------------------------------------------------
 
-/** 切换条上每份的小字：「208G · 42 天」「63G · 永久」「已到期」 */
-export function copyTabText(sub: Subscription, now: Date = new Date()): string {
-  if (isExpiredNow(sub, now)) return '已到期'
+/**
+ * 切换条上每份的小字：「剩 208G · 42 天」「剩 63G · 永久」。要处理的那份（warn，橙色）直接写出是什么事：
+ * 「已到期」「链接已暂停」「流量用完 · 42 天」「只剩 12G · 42 天」。
+ */
+export function copyTabText(sub: Subscription, now: Date = new Date()): { text: string; warn: boolean } {
+  if (isExpiredNow(sub, now)) return { text: '已到期', warn: true }
+  if (sub.paused_by) return { text: '链接已暂停', warn: true }
   const { left } = leftOf(sub)
-  const traffic = left === null ? '不限流量' : gb(left)
+  const warn = isLow(sub)
   // 「剩」一个字说清两样都是剩下的（12-05：一眼看懂）
-  if (sub.permanent) return `剩 ${traffic} · 永久`
+  const traffic = left === null ? '剩 不限流量' : left === 0 ? '流量用完' : `${warn ? '只剩' : '剩'} ${gb(left)}`
   const d = daysLeft(sub.current_period_end, now)
-  return d === null ? `剩 ${traffic} · 长期` : `剩 ${traffic} · ${d} 天`
+  return { text: `${traffic} · ${sub.permanent ? '永久' : d === null ? '长期' : `${d} 天`}`, warn }
 }
 
 // ---------------------------------------------------------------------------

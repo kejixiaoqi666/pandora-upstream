@@ -7,7 +7,7 @@ import week from './UsageWeek.module.css'
 const GIB = 1024 ** 3
 const SAMPLE = { plan_kind: 'subscription', traffic_limit: 200 * GIB, traffic_used: 100 * GIB, bonus_bytes: 0 } as const
 /** 两个页签：多份最少两份，手机上也排得下一行 */
-const SAMPLE_TABS = ['专业版 ····0000', '标准版 ····0000'] as const
+const SAMPLE_TABS = ['妈妈的 iPad', '工作电脑'] as const
 
 function WeekSample() {
   return (

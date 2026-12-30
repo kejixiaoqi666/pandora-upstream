@@ -28,7 +28,6 @@ import {
   renewText,
   resetRow,
   boostRow,
-  titleOf,
   trafficPace,
 } from '../common/card-text'
 import { copyText } from '../../../core/clipboard'
@@ -119,7 +118,7 @@ export function Copy(props: {
         >
           <Eyebrow className={css.eyebrow}>{eyebrowText(site, sub)}</Eyebrow>
           <div className={css.titleRow}>
-            <h2 className={css.title}>{titleOf(sub)}</h2>
+            <h2 className={css.title}>{naming.sn(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
           <TrafficMeter sub={sub} pace={trafficPace(sub, now)} />
@@ -233,7 +232,7 @@ export function Copy(props: {
         <Hero tone="off" pill="已到期" pillTone="bad">
           <Eyebrow className={css.eyebrow}>{eyebrowText(site, sub)}</Eyebrow>
           <div className={css.titleRow}>
-            <h2 className={css.title}>{titleOf(sub)}</h2>
+            <h2 className={css.title}>{naming.sn(sub)}</h2>
             {sub.is_trial && <Chip className={css.trial}>试用</Chip>}
           </div>
           <div className={css.gone}>{goneText(sub, now, tz)}</div>

@@ -27,23 +27,40 @@ export interface Naming {
   /** 手上不止一份：多份时用名字区分，只有一份时直接说「你的标准版」 */
   multi: boolean
   tail(s: Subscription): string
-  /** 短名：备注名；没备注时多份写「标准版 ····a3f9」，一份写「标准版」 */
+  /** 短名：备注名；没备注写套餐名，和别的份重名时加序号「标准版 2」 */
   sn(s: Subscription): string
-  /** 全名：「妈妈的 iPad · 基础版」；没备注写「标准版 ····a3f9」 */
+  /** 全名：「妈妈的 iPad · 基础版」；没备注是短名加链接尾号「标准版 ····a3f9」 */
   dn(s: Subscription): string
   /** 句子里的主语：多份「「妈妈的 iPad · 基础版」」，一份「你的标准版」 */
   who(s: Subscription): string
 }
 
+/**
+ * 没起名字的份怎么叫：套餐名；已经有一份叫这个了就加序号，跳过用户起过的名字。
+ * 按 id（uuidv7，随购买时间递增）排，拖动页签换顺序时序号不变。
+ */
+function plainNames(held: readonly Subscription[]): Map<string, string> {
+  const used = new Set(held.flatMap((s) => (s.label ? [s.label.toLowerCase()] : [])))
+  const names = new Map<string, string>()
+  for (const s of held.filter((x) => !x.label).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    let name = s.plan_name
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${s.plan_name} ${n}`
+    used.add(name.toLowerCase())
+    names.set(s.id, name)
+  }
+  return names
+}
+
 export function makeNaming(held: readonly Subscription[], links: readonly SubscriptionLink[] | undefined): Naming {
   const multi = held.length > 1
   const tail = (s: Subscription) => linkTail(links?.find((l) => l.subscription_id === s.id)?.url)
-  const withTail = (s: Subscription) => (tail(s) ? `${s.plan_name} ····${tail(s)}` : s.plan_name)
-  const dn = (s: Subscription) => (s.label ? `${s.label} · ${s.plan_name}` : withTail(s))
+  const plain = plainNames(held)
+  const sn = (s: Subscription) => s.label || (plain.get(s.id) ?? s.plan_name)
+  const dn = (s: Subscription) => (s.label ? `${s.label} · ${s.plan_name}` : tail(s) ? `${sn(s)} ····${tail(s)}` : sn(s))
   return {
     multi,
     tail,
-    sn: (s) => s.label || (multi ? withTail(s) : s.plan_name),
+    sn,
     dn,
     who: (s) => (multi ? `「${dn(s)}」` : `你的${s.plan_name}`),
   }

@@ -370,8 +370,16 @@ describe('subscriptions', () => {
     expect(resetRow(r, NOW)).toEqual({ title: '重置本期流量', sub: '已用的清零，马上能用满 120G · 本期还能买 2 次', price: '¥15', open: true })
     expect(resetRow({ ...r, resets_used: 2 }, NOW)).toMatchObject({ sub: '本期的 2 次已用完', open: false })
     expect(resetRow({ ...r, reset_limit: null }, NOW)?.sub).toBe('已用的清零，马上能用满 120G')
-    expect(copyTabText(r, NOW)).toBe('剩 80G · 42 天')
-    expect(copyTabText(card({ permanent: true }), NOW)).toBe('剩 60G · 永久')
+    expect(copyTabText(r, NOW)).toEqual({ text: '剩 80G · 42 天', warn: false })
+    expect(copyTabText(card({ permanent: true }), NOW)).toEqual({ text: '剩 60G · 永久', warn: false })
+  })
+
+  it('切换条小字：要处理的那份写出是什么事', () => {
+    expect(copyTabText(card({ traffic_used: 79 * GIB }), NOW)).toEqual({ text: '剩 21G · 42 天', warn: false })
+    expect(copyTabText(card({ traffic_used: 88 * GIB }), NOW)).toEqual({ text: '只剩 12G · 42 天', warn: true })
+    expect(copyTabText(card({ traffic_used: 100 * GIB, permanent: true }), NOW)).toEqual({ text: '流量用完 · 永久', warn: true })
+    expect(copyTabText(card({ paused_by: 'system' }), NOW)).toEqual({ text: '链接已暂停', warn: true })
+    expect(copyTabText(card({ status: 'expired', paused_by: 'system' }), NOW)).toEqual({ text: '已到期', warn: true })
   })
 
   it('流量加油包行：价签取最便宜一档，一次性、没配档位、不限流量、已到期的没有', () => {

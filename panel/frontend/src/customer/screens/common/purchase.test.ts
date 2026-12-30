@@ -17,13 +17,27 @@ describe('叫法', () => {
     expect(n.dn(PLAIN)).toBe('标准版 ····a3f9')
   })
 
-  it('多份时用备注名；没备注用「套餐名 ····链接尾号」', () => {
+  it('多份时用备注名；没备注用套餐名，全名才带链接尾号', () => {
     const n = makeNaming([MINE, MOM, PLAIN], [link('a', 'a3f9'), link('b', '7c21'), link('c', '9e0d')])
     expect(n.sn(MOM)).toBe('妈妈的 iPad')
     expect(n.dn(MOM)).toBe('妈妈的 iPad · 基础版')
     expect(n.who(MOM)).toBe('「妈妈的 iPad · 基础版」')
-    expect(n.sn(PLAIN)).toBe('标准版 ····9e0d')
+    expect(n.sn(PLAIN)).toBe('标准版')
+    expect(n.dn(PLAIN)).toBe('标准版 ····9e0d')
     expect(n.tail(PLAIN)).toBe('9e0d')
+  })
+
+  it('同款都没起名字按购买先后加序号，跳过起过的名字；页签换顺序时序号不变', () => {
+    const first = sub({ id: '01' })
+    const second = sub({ id: '02' })
+    const taken = sub({ id: '03', label: '标准版 2' })
+    const links = [link('01', 'a3f9'), link('02', '7c21')]
+    for (const held of [[first, second, taken], [taken, second, first]]) {
+      const n = makeNaming(held, links)
+      expect(held.map(n.sn).sort()).toEqual(['标准版', '标准版 2', '标准版 3'])
+      expect(n.sn(first)).toBe('标准版')
+      expect(n.dn(second)).toBe('标准版 3 ····7c21')
+    }
   })
 
   it('链接尾号取最后一段的末 4 位；配置名预览与服务端同一规则', () => {

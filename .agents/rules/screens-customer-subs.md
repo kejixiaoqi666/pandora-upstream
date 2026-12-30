@@ -12,7 +12,7 @@ globs:
   - 顺序存在账号上：`PUT v1/me/subscriptions/order {ids}` 整份覆盖，列 `subscriptions.sort_position`（可空）；没排过的（刚买的）跟在后面、新的在前。守卫 `subs/subs.test.ts`、`tests/mock-customer-subs.test.ts`、Go `order_pg_test.go`、浏览器用例 C8d。
   - 各种状态共用一个版式：眉标、名字、剩余流量、到期与设备的位置都一样。提示块（链接暂停、流量快用完、疑似泄露）一律排在到期那行下面、按钮上面，不插在流量上面。能自己恢复的暂停，实心按钮是提示里的「恢复使用」，「添加到 App」退成次要。
 - 节点和每天用量页（`subs/Detail.tsx`）：已到期或流量用完时不做用量预测（`common/traffic.ts` 的 `projectUsage` 带 `stop`），只写用了多少；没有可用节点时标题「现在没有可用节点」，按原因给去处：到期给「续费」（续不了按主卡同一顺序退到叠加、换套餐、另买一份），长期不用暂停给「恢复使用」，分销商或后台停的写找谁，其余指向工单。不写「下发」。
-- 叫法 sn / dn / who 在 `common/purchase.ts` 的 `makeNaming`（多份用备注名，没备注用「套餐名 ····链接尾号」）
+- 叫法 sn / dn / who 在 `common/purchase.ts` 的 `makeNaming`（短名 sn：备注名，没备注写套餐名，重名的按购买先后加序号「标准版 2」、跳过起过的名字；全名 dn 没备注时再带「····链接尾号」）。页签第二行（`common/card-text.ts` 的 `copyTabText`）平时写「剩 80G · 42 天」，要处理的那份用橙色字写出是什么事（已到期、链接已暂停、流量用完、只剩 12G），不用圆点：客户看不懂圆点和尾号（xiaobai 12-30 定）
 - 手上的份 = 生效中 + 过期 30 天内能救回（`isHeld`）；彻底停用的不列。
 - 两类套餐：订阅套餐（`kind=subscription`，用户端叫「按时间」）按月 / 季 / 半年 / 年付，流量「每期」清零；一次性套餐（`kind=one_time`，叫「一次性」）一个价、总流量、有效 N 天或永久（`permanent` 为真时不写日期，写「永久有效」）。一次性不能续费（`renewable` 恒假），同款再买是「叠加」（`stackable`：总流量加上、天数顺延，`#/checkout?stack=<一份>`）；套餐归档或关了续费时不能续，卡上给「换个套餐 / 再买一份」的出路。没有流量包、没有自动续费。
 - 套餐改了用量（用户 10-21 定）：订阅老用户下个周期才切换，服务端每份带 `usage`（锁定版本的用量）与 `next_usage`（与现在不同时才有，一次性恒为 null）。我的套餐主卡（生效中）在到期那行下多一行 `common/card-text.ts` 的 `nextUsageText`（「下期起每期 200G」，几项不同用「，」连上设备、限速），已到期的卡不写；选购页「你在用」的按时间卡（`PlanCard`）按 `planCardView` 的 `shown`（目录套餐换上 `owner.usage`）显示事实，下面同一行字（`factsNote`）；一次性列表不变。守卫：`common/common.test.ts`、`subs/copy.test.ts`、`plans/plans.test.ts`

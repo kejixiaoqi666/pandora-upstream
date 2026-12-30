@@ -109,7 +109,7 @@ function Source({ sub, h }: { sub: Subscription; h: Holdings }) {
   const desc = sub.label ? sub.plan_name : tail && `链接尾号 ${tail}`
   const remaining = trafficSummary(pickTrafficQuota(sub.quotas))?.remaining
   const state = !isLive(sub) ? '已过期' : remaining === null ? '流量不限' : remaining !== undefined ? `剩余 ${compactBytes(remaining)}` : ''
-  return <RowText label={sub.label || sub.plan_name} desc={[desc, state].filter(Boolean).join(' · ')} />
+  return <RowText label={h.naming.sn(sub)} desc={[desc, state].filter(Boolean).join(' · ')} />
 }
 
 function LandingSkeleton() {
