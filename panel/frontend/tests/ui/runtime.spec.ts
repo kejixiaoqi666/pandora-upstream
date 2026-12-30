@@ -187,17 +187,17 @@ test('admin：⌘K 搜索弹窗输入前后只有底边平滑收放', async ({ b
   const list = dialog.getByRole('listbox')
   await expect(input).toBeFocused()
   await page.waitForTimeout(500)
-  // 浏览器里每一帧记一次：[边框 top, left, width, bottom, 输入框 top, left, width, height]
+  // 浏览器里每一帧记一次：[边框 top, left, width, bottom, 输入框 top, left, width, height, 帧时间 ms]
   await dialog.evaluate((d) => {
     const w = window as unknown as { __frames: number[][]; __stop: boolean }
     w.__frames = []
     w.__stop = false
     const box = d.firstElementChild!
     const field = d.querySelector('[role="combobox"]')!
-    const tick = () => {
+    const tick = (ts: number) => {
       const b = box.getBoundingClientRect()
       const f = field.getBoundingClientRect()
-      w.__frames.push([b.top, b.left, b.width, b.bottom, f.top, f.left, f.width, f.height])
+      w.__frames.push([b.top, b.left, b.width, b.bottom, f.top, f.left, f.width, f.height, ts])
       if (!w.__stop) requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
@@ -222,17 +222,19 @@ test('admin：⌘K 搜索弹窗输入前后只有底边平滑收放', async ({ b
   const bad: string[] = []
   const names = ['边框 top', '边框 left', '边框 width', '', '输入框 top', '输入框 left', '输入框 width', '输入框 height']
   frames.forEach((f, n) => names.forEach((name, k) => name && f[k] !== first[k] && bad.push(`第 ${n} 帧 ${name} ${first[k]} → ${f[k]}`)))
-  // 底边：连续变化的帧算一段移动，最大的单帧步长不能超过这段总距离的 MAX_STEP
-  let run: number[] = []
+  // 底边：连续变化的帧算一段移动。一帧走完的是跳变；否则单帧步长不超过总距离的 1 − (1 − MAX_STEP)^这一帧经过的帧数
+  // （掉帧时一帧顶几帧：CI 上 140ms 的过渡只量到 5、6 帧，掉一帧就走六成，固定 MAX_STEP 在 12-25、12-28 两次误报）
+  const allowed = (dt: number) => 1 - (1 - MAX_STEP) ** Math.max(1, dt / (1000 / 60))
+  let run: { d: number; dt: number }[] = []
   const endRun = () => {
-    const total = Math.abs(run.reduce((a, b) => a + b, 0))
-    const step = Math.max(0, ...run.map(Math.abs))
-    if (total > 4 && step > total * MAX_STEP) bad.push(`底边一帧跳了 ${step.toFixed(1)}px（这段共 ${total.toFixed(1)}px，${run.length} 帧）`)
+    const total = Math.abs(run.reduce((a, b) => a + b.d, 0))
+    const s = run.find((x) => Math.abs(x.d) > total * allowed(x.dt)) ?? (run.length === 1 ? run[0] : undefined)
+    if (total > 4 && s) bad.push(`底边一帧跳了 ${Math.abs(s.d).toFixed(1)}px（这段共 ${total.toFixed(1)}px，${run.length} 帧，这一帧 ${s.dt.toFixed(0)}ms）`)
     run = []
   }
   for (let n = 1; n < frames.length; n++) {
     const d = frames[n]![3]! - frames[n - 1]![3]!
-    if (Math.abs(d) > 0.01) run.push(d)
+    if (Math.abs(d) > 0.01) run.push({ d, dt: frames[n]![8]! - frames[n - 1]![8]! })
     else if (run.length) endRun()
   }
   if (run.length) endRun()
