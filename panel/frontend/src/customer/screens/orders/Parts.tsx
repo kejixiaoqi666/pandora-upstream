@@ -67,7 +67,7 @@ export function RowContent({
       </span>
       {(amount || tag) && (
         <span className="flex flex-none flex-col items-end gap-1">
-          <Num className={cn('text-body', muted ? 'text-muted-foreground' : 'font-semibold')}>{amount}</Num>
+          <Num className={cn('text-body tabular-nums', muted ? 'text-muted-foreground' : 'font-semibold')}>{amount}</Num>
           {tag}
         </span>
       )}

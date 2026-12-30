@@ -3,7 +3,6 @@ import { cn } from '@/lib/utils'
 import { copyText } from '../../../core/clipboard'
 import { href } from '../../../core/router'
 import { Skeleton, useToast } from '../../../ui'
-import { Num } from '../../kit'
 import { useSiteTimeZone } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import type { QueryOutcome } from '../common/order-query'
@@ -11,8 +10,10 @@ import { orderReceipt, useOrder, type ReceiptLine } from '../common/orders'
 import { PaymentRefresh, RefreshNote } from './Pending'
 import { TEXT_BTN } from './Parts'
 
-/** 左缘对齐订单标题：行内边距 16 + 图标 36 + 间距 12（手机上不画图标） */
-const BOX = 'px-4 pt-1 pb-4 sm:pl-16'
+/** 左缘对齐订单标题：行内边距 16 + 图标 36 + 间距 12（手机上不画图标）；右缘对齐行上的金额：间距 12 + 箭头 18 + 行内边距 16 */
+const BOX = 'pt-1 pr-11.5 pb-4 pl-4 sm:pl-16'
+/** 明细里的金额：等宽数字，小数点上下对齐；字重跟着行走，只有合计那行加重 */
+const AMOUNT = 'flex-none text-foreground tabular-nums'
 
 /** 展开的收据：结果一句、金额行、怎么付的、订单号；新订单与迁移前的订单共用 */
 export function ReceiptView({
@@ -44,10 +45,10 @@ export function ReceiptView({
               {l.k}
               {l.code && <span className="ml-1">{l.code}</span>}
             </span>
-            <Num className="text-foreground">
+            <span className={AMOUNT}>
               {l.minus ? '−' : l.plus ? '+' : ''}
               {l.v}
-            </Num>
+            </span>
           </div>
         ))}
         {payments.map((p, i) => (
@@ -56,19 +57,19 @@ export function ReceiptView({
               {p.name}
               {p.meta && <span className="ml-2 tabular-nums">{p.meta}</span>}
             </span>
-            {p.amount && <Num className="text-foreground">{p.amount}</Num>}
+            {p.amount && <span className={AMOUNT}>{p.amount}</span>}
           </div>
         ))}
       </div>
       {children}
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 border-t border-border pt-1 text-label text-muted-foreground">
-        <span className="mr-auto wrap-anywhere">
-          订单号 <Num>{orderNo}</Num>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-label text-muted-foreground">
+        <span className="py-1 wrap-anywhere">
+          订单号 <span className="font-mono">{orderNo}</span>
         </span>
         <button type="button" aria-label="复制订单号" className={cn(TEXT_BTN, 'text-brand hover:text-brand')} onClick={copy}>
           复制
         </button>
-        {foot}
+        {foot && <span className="ml-auto">{foot}</span>}
       </div>
     </div>
   )
