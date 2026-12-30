@@ -335,17 +335,29 @@ func main() {
 		}
 		return
 	}
+	v6Bin := resolveV6Bin(f.v6Bin)
 	if f.capabilities {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(nativekernel.BuildNativeCapabilityReport()); err != nil {
+		var report any = nativekernel.BuildNativeCapabilityReport()
+		if v6Bin != "" {
+			protos := []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "anytls", "socks", "http", "naive", "shadowtls", "mieru", "juicity", "hy3", "fless", "fraw", "tsubasa"}
+			caps := make([]nativekernel.Capability, 0, len(protos))
+			for _, p := range protos {
+				caps = append(caps, nativekernel.Capability{Protocol: p, Status: "supported"})
+			}
+			report = struct {
+				Kernel       string                    `json:"kernel"`
+				Features     []string                  `json:"features"`
+				Capabilities []nativekernel.Capability `json:"capabilities"`
+			}{Kernel: "rattle-v6", Features: v6SessionFeatures(), Capabilities: caps}
+		}
+		if err := enc.Encode(report); err != nil {
 			fmt.Fprintln(os.Stderr, "打印能力矩阵失败:", err)
 			os.Exit(1)
 		}
 		return
 	}
-
-	v6Bin := resolveV6Bin(f.v6Bin)
 	if f.selfCheck {
 		if v6Bin != "" {
 			if err := v6SelfCheck(v6Bin); err != nil {

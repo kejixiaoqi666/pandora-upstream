@@ -95,21 +95,18 @@ func (s *drillService) count() int {
 	return s.restarts
 }
 
-// loadV6SelfCheckCandidate 优先使用本机真实编译的 rn_server_bin（若由环境变量或默认实测路径存在），
-// 否则生成最小可执行 shell 脚本模拟 --self-check，保证在任意 CI 环境稳定可跑且在实测机上跑真二进制。
+// loadV6SelfCheckCandidate 仅从环境变量 PANDORA_V6_TEST_BIN 读取真实编译的 rn_server_bin；
+// 未设置或文件不可用时跳过真实二进制加载，回退为最小可执行 shell 脚本模拟 --self-check，保证任意环境稳定可跑。
 func loadV6SelfCheckCandidate(t *testing.T) ([]byte, bool) {
 	t.Helper()
-	for _, p := range []string{os.Getenv("V6_TEST_REAL_RN_SERVER_BIN"), "/var/tmp/rattle-kopt6b-build/bin_x64/rn_server_bin"} {
-		if p == "" {
-			continue
-		}
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && runtime.GOARCH == "amd64" {
-			data, err := os.ReadFile(p)
-			if err == nil && len(data) > 0 {
+	if p := strings.TrimSpace(os.Getenv("PANDORA_V6_TEST_BIN")); p != "" && runtime.GOARCH == "amd64" {
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+			if data, err := os.ReadFile(p); err == nil && len(data) > 0 {
 				return data, true
 			}
 		}
 	}
+	t.Log("PANDORA_V6_TEST_BIN 未设置或不可用，跳过真实 rn_server_bin 加载，改用 --self-check 桩脚本")
 	return []byte("#!/bin/sh\n[ \"$1\" = \"--self-check\" ] && exit 0\nexit 2\n"), false
 }
 
@@ -582,4 +579,177 @@ func TestV6AutoInstallDrill3PairedRollbackAndApplyingResume(t *testing.T) {
 			t.Fatalf("work applying should be cleaned after resume rollback")
 		}
 	})
+}
+
+// TestV6LegacyManifestDoesNotTouchExistingV6Bin 验证 manifest 不含 v6_core 时，
+// 升级助手绝不触碰、修改、备份或删除现有 rn_server_bin。
+func TestV6LegacyManifestDoesNotTouchExistingV6Bin(t *testing.T) {
+	priv, ring := v6TestKeypair(t)
+	arch := runtime.GOARCH
+	root := t.TempDir()
+	stateParent, workDir, binDir := filepath.Join(root, "state-parent"), filepath.Join(root, "work"), filepath.Join(root, "bin")
+	stateDir := filepath.Join(stateParent, StateSubdir)
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldMain, newMain := []byte("old-main-legacy"), []byte("new-main-legacy")
+	existingV6 := []byte("#!/bin/sh\nexit 0\n# untouched-v6\n")
+	binPath, v6BinPath := filepath.Join(binDir, "pandora-native"), filepath.Join(binDir, "rn_server_bin")
+	if err := os.WriteFile(binPath, oldMain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(v6BinPath, existingV6, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origMod := time.Unix(1699900000, 0)
+	if err := os.Chtimes(v6BinPath, origMod, origMod); err != nil {
+		t.Fatal(err)
+	}
+	origInfo, err := os.Lstat(v6BinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainFile := "pandora-native-linux-" + arch
+	manifest := v6MakeManifest(t, "v2026.12.300", 300, arch, v6SHA256Bytes(newMain), nil)
+	if strings.Contains(string(manifest), `"v6_core"`) {
+		t.Fatalf("legacy manifest 不应包含 v6_core: %s", manifest)
+	}
+	var v6DownloadAttempted bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "rn-server-") {
+			v6DownloadAttempted = true
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/dist/"+mainFile {
+			_, _ = w.Write(newMain)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	agent := &Agent{Dir: stateDir, Keyring: ring, BuildSerial: 100, GOARCH: arch, BinarySHA256: v6SHA256Bytes(oldMain), Transport: srv.Client().Transport, BinPath: binPath}
+	if err := agent.Stage(context.Background(), StageRequest{JobID: "legacy-no-v6-1", Manifest: manifest, Signature: v6SignManifest(t, priv, manifest), BinaryURL: srv.URL + "/dist/" + mainFile, ConfirmWithinSec: 30}); err != nil {
+		t.Fatalf("Stage 失败: %v", err)
+	}
+	svc := &drillService{onRestart: func(int) error {
+		if ok, err := (&Agent{Dir: stateDir, BinarySHA256: v6SHA256Bytes(newMain)}).MarkHealthy(); err != nil || !ok {
+			t.Errorf("MarkHealthy ok=%v err=%v", ok, err)
+		}
+		return nil
+	}}
+	now := time.Unix(1700000000, 0)
+	h := &Helper{StateParent: stateParent, WorkDir: workDir, BinPath: binPath, V6BinPath: v6BinPath, Keyring: ring, BuildSerial: 100, GOARCH: arch, Service: svc, Now: func() time.Time { return now }, Sleep: func(context.Context, time.Duration) error { now = now.Add(time.Second); return nil }, PollInterval: time.Millisecond}
+	if err := h.Run(context.Background()); err != nil {
+		t.Fatalf("Helper.Run 失败: %v", err)
+	}
+	if v6DownloadAttempted {
+		t.Fatal("不含 v6_core 的 manifest 不应尝试下载 rn-server 工件")
+	}
+	if got, _ := sha256File(binPath); got != v6SHA256Bytes(newMain) {
+		t.Fatalf("主程序未升级: got=%s", got)
+	}
+	if got, _ := sha256File(v6BinPath); got != v6SHA256Bytes(existingV6) {
+		t.Fatalf("现有 rn_server_bin 被改动: got=%s", got)
+	}
+	if afterInfo, err := os.Lstat(v6BinPath); err != nil || !afterInfo.ModTime().Equal(origInfo.ModTime()) {
+		t.Fatalf("现有 rn_server_bin 状态或 mtime 被改动: info=%v err=%v want=%v", afterInfo, err, origInfo.ModTime())
+	}
+	for _, extra := range []string{v6BinPath + ".prev", v6BinPath + ".new", v6BinPath + ".prev.keep"} {
+		if _, err := os.Lstat(extra); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("不含 v6_core 时不应产生伴生文件 %s: %v", extra, err)
+		}
+	}
+}
+
+// TestV6HelperRevertBoundaries 覆盖 helper_revert 与 V6 伴生内核相关的全部边界：
+// 48 小时窗口内成对退回、超过 48 小时不退回、摘要相同不退回、缺 .prev 仅退回主程序。
+func TestV6HelperRevertBoundaries(t *testing.T) {
+	oldMain, newMain := []byte("old-main-revert"), []byte("new-main-revert")
+	oldV6, newV6 := []byte("#!/bin/sh\nexit 0\n# old-v6-revert\n"), []byte("#!/bin/sh\nexit 0\n# new-v6-revert\n")
+	cases := []struct {
+		name         string
+		mainAge      time.Duration
+		v6Age        time.Duration
+		hasV6Prev    bool
+		sameMain     bool
+		sameV6       bool
+		wantRestarts int
+		wantMain     []byte
+		wantV6       []byte
+		wantErrPart  string
+	}{
+		{"within_48h_paired_revert", RevertWindow - time.Minute, RevertWindow - time.Minute, true, false, false, 1, oldMain, oldV6, ""},
+		{"main_prev_over_48h_rejected", RevertWindow + time.Minute, time.Hour, true, false, false, 0, newMain, newV6, "48 小时"},
+		{"v6_prev_over_48h_reverts_main_only", time.Hour, RevertWindow + time.Minute, true, false, false, 1, oldMain, newV6, ""},
+		{"main_prev_same_sha_rejected", time.Hour, time.Hour, true, true, false, 0, newMain, newV6, "同一版"},
+		{"v6_prev_same_sha_reverts_main_only", time.Hour, time.Hour, true, false, true, 1, oldMain, newV6, ""},
+		{"missing_v6_prev_reverts_main_only", time.Hour, time.Hour, false, false, false, 1, oldMain, newV6, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			stateParent, workDir, binDir := filepath.Join(root, "state-parent"), filepath.Join(root, "work"), filepath.Join(root, "bin")
+			stateDir := filepath.Join(stateParent, StateSubdir)
+			_ = os.MkdirAll(stateDir, 0o700)
+			_ = os.MkdirAll(binDir, 0o755)
+			binPath, v6BinPath := filepath.Join(binDir, "pandora-native"), filepath.Join(binDir, "rn_server_bin")
+			baseNow := time.Now().Truncate(time.Second)
+			mainPrev := oldMain
+			if tc.sameMain {
+				mainPrev = newMain
+			}
+			_ = os.WriteFile(binPath, newMain, 0o755)
+			_ = os.WriteFile(v6BinPath, newV6, 0o755)
+			_ = os.WriteFile(binPath+".prev", mainPrev, 0o755)
+			mp := baseNow.Add(-tc.mainAge)
+			_ = os.Chtimes(binPath+".prev", mp, mp)
+			if tc.hasV6Prev {
+				v6Prev := oldV6
+				if tc.sameV6 {
+					v6Prev = newV6
+				}
+				_ = os.WriteFile(v6BinPath+".prev", v6Prev, 0o755)
+				vp := baseNow.Add(-tc.v6Age)
+				_ = os.Chtimes(v6BinPath+".prev", vp, vp)
+			}
+			raw, _ := json.Marshal(Request{JobID: "rev-" + strings.ReplaceAll(tc.name, "_", "-"), Revert: true, ConfirmWithinSec: 30})
+			if err := os.WriteFile(filepath.Join(stateDir, FileRequest), raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			svc := &drillService{}
+			if tc.wantErrPart == "" {
+				svc.onRestart = func(int) error {
+					_, _ = (&Agent{Dir: stateDir, BinarySHA256: v6SHA256Bytes(oldMain)}).MarkHealthy()
+					return nil
+				}
+			}
+			now := baseNow
+			_, ring := v6TestKeypair(t)
+			h := &Helper{StateParent: stateParent, WorkDir: workDir, BinPath: binPath, V6BinPath: v6BinPath, Keyring: ring, BuildSerial: 100, GOARCH: runtime.GOARCH, Service: svc, Now: func() time.Time { return now }, Sleep: func(context.Context, time.Duration) error { now = now.Add(time.Second); return nil }, PollInterval: time.Millisecond}
+			if err := h.Run(context.Background()); err != nil {
+				t.Fatalf("Helper.Run 失败: %v", err)
+			}
+			if svc.count() != tc.wantRestarts {
+				t.Fatalf("restarts=%d want %d", svc.count(), tc.wantRestarts)
+			}
+			if got, _ := sha256File(binPath); got != v6SHA256Bytes(tc.wantMain) {
+				t.Fatalf("主程序摘要不符: got=%s", got)
+			}
+			if got, _ := sha256File(v6BinPath); got != v6SHA256Bytes(tc.wantV6) {
+				t.Fatalf("V6 内核摘要不符: got=%s", got)
+			}
+			if tc.wantErrPart != "" {
+				res, err := (&Agent{Dir: stateDir}).Result()
+				if err != nil || res == nil || res.Phase != PhaseFailed || !strings.Contains(res.Detail, tc.wantErrPart) {
+					t.Fatalf("result=%+v err=%v want 包含 %q", res, err, tc.wantErrPart)
+				}
+			}
+			if !tc.hasV6Prev {
+				if _, err := os.Lstat(v6BinPath + ".prev"); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("缺 V6 .prev 时不应凭空创建 V6 .prev: %v", err)
+				}
+			}
+		})
+	}
 }

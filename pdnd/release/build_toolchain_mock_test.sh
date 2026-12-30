@@ -163,4 +163,32 @@ if [ "$have_gnu_sed" = 1 ]; then
   grep -q 'lists no kernel defense templates' "$T/vstdout" || fail "older-release note missing: $(cat "$T/vstdout")"
 fi
 
+# --- 9. 未设置 V6_CORE_DIR 时：manifest 不含 v6_core 键且产物数与纯 Go 模式完全一致 ---
+printf 'module example.test/pdnd\n\ngo %s\n' "$TC_VERSION" >"$T/pdnd/go.mod"
+rm -rf "$T/out"; : >"$T/go.log"
+env -u V6_CORE_DIR -u PDND_SERIAL PATH="$T/stub:$PATH" FAKE_GO_LOG="$T/go.log" GOTOOLCHAIN=local \
+  bash "$T/pdnd/release/build.sh" "$T/out" toolchain-test >"$T/stdout" 2>"$T/stderr" \
+  || { cat "$T/stderr" >&2; fail 'pure Go build without V6_CORE_DIR failed'; }
+if grep -q '"v6_core"' "$T/out/manifest.json"; then
+  fail "manifest unexpectedly contains v6_core without V6_CORE_DIR: $(cat "$T/out/manifest.json")"
+fi
+[ "$(grep -c '"name":' "$T/out/manifest.json")" = 4 ] || fail "expected exactly 4 artifacts without V6_CORE_DIR: $(cat "$T/out/manifest.json")"
+[ "$(grep -c '^build|' "$T/go.log")" = 4 ] || fail 'pure Go build without V6_CORE_DIR must invoke exactly 4 go builds'
+if [ -e "$T/out/rn-server-linux-amd64" ] || [ -e "$T/out/rn-server-linux-arm64" ] || [ -e "$T/out/pdnd-manifest.json" ]; then
+  fail 'unexpected V6 or pdnd-manifest artifact emitted without V6_CORE_DIR'
+fi
+cp "$T/out/manifest.json" "$T/manifest.purego"
+# 空字符串 V6_CORE_DIR 必须与未设置产出一致
+run_build V6_CORE_DIR="" || { cat "$T/stderr" >&2; fail 'build with empty V6_CORE_DIR failed'; }
+cmp -s "$T/manifest.purego" "$T/out/manifest.json" || fail 'empty V6_CORE_DIR manifest differs from unset V6_CORE_DIR'
+# 反向对照：显式设置 V6_CORE_DIR 与 PDND_SERIAL 时确实产出 v6_core，确保上述反向断言非空转
+mkdir -p "$T/v6src"
+printf '#!/bin/sh\nexit 0\n' >"$T/v6src/rn-server-linux-amd64"
+printf '#!/bin/sh\nexit 0\n' >"$T/v6src/rn-server-linux-arm64"
+chmod +x "$T/v6src/rn-server-linux-amd64" "$T/v6src/rn-server-linux-arm64"
+run_build V6_CORE_DIR="$T/v6src" PDND_SERIAL=101 || { cat "$T/stderr" >&2; fail 'build with V6_CORE_DIR failed'; }
+grep -q '"v6_core": {' "$T/out/manifest.json" || fail "manifest missing v6_core when V6_CORE_DIR is set: $(cat "$T/out/manifest.json")"
+[ "$(grep -c '"name":' "$T/out/manifest.json")" = 6 ] || fail "expected 6 artifact entries with V6_CORE_DIR: $(cat "$T/out/manifest.json")"
+[ -f "$T/out/pdnd-manifest.json" ] && grep -q '"v6_core"' "$T/out/pdnd-manifest.json" || fail 'pdnd-manifest.json missing v6_core when V6_CORE_DIR and PDND_SERIAL are set'
+
 printf 'pdnd release toolchain mock: PASS\n'
