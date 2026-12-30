@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -396,7 +397,7 @@ func TestTranslateStrictDurationsAndEnvelope(t *testing.T) {
 		if !strings.Contains(joined, "--hy3-hop-interval 30") || !strings.Contains(joined, "--idle-timeout-s 300") {
 			t.Fatalf("args=%v", got.Args)
 		}
-		for key, value := range map[string]any{"up_mbps": "100", "down_mbps": "100", "bandwidth_cap_mbps": "100", "ignore_client_bandwidth": true} {
+		for key, value := range map[string]any{"bandwidth_cap_mbps": "100", "ignore_client_bandwidth": true} {
 			bad := map[string]any{}
 			for k, v := range raw {
 				bad[k] = v
@@ -427,5 +428,136 @@ func TestRenderUsersRejectsDuplicateID(t *testing.T) {
 	_, _, err := RenderUsersFile(&TranslatedInbound{UsersProto: UsersProtoVLESS}, []core.User{{ID: 7, UUID: "one"}, {ID: 7, UUID: "two"}})
 	if err == nil || !strings.Contains(err.Error(), "duplicate user id") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestTranslateHYBandwidthParamsAndHash(t *testing.T) {
+	clone := func(base map[string]any, extra map[string]any) map[string]any {
+		out := make(map[string]any, len(base)+len(extra))
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	for _, proto := range []string{"hysteria2", "hy3"} {
+		t.Run(proto, func(t *testing.T) {
+			base := map[string]any{"network": "udp", "cert_path": "/tmp/c", "key_path": "/tmp/k"}
+			baseSpec, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: base}, nil)
+			if err != nil {
+				t.Fatalf("base translate failed: %v", err)
+			}
+			// 合法、边界、单边与非对称值
+			validCases := []struct {
+				name     string
+				extra    map[string]any
+				wantUp   string
+				wantDown string
+				sameBase bool
+			}{
+				{"zero_both", map[string]any{"up_mbps": 0, "down_mbps": 0}, "", "", true},
+				{"zero_json_number", map[string]any{"up_mbps": json.Number("0"), "down_mbps": json.Number("0")}, "", "", true},
+				{"ignore_false_with_bw", map[string]any{"ignore_client_bandwidth": false, "up_mbps": 100, "down_mbps": 200}, "100", "200", false},
+				{"cap_zero_with_bw", map[string]any{"bandwidth_cap_mbps": 0, "up_mbps": 100}, "100", "", false},
+				{"min_positive_up_only", map[string]any{"up_mbps": 1}, "1", "", false},
+				{"min_positive_down_only", map[string]any{"down_mbps": 1}, "", "1", false},
+				{"up_only_zero_down", map[string]any{"up_mbps": 100, "down_mbps": 0}, "100", "", false},
+				{"down_only_zero_up", map[string]any{"up_mbps": 0, "down_mbps": 200}, "", "200", false},
+				{"asymmetric", map[string]any{"up_mbps": 50, "down_mbps": 300}, "50", "300", false},
+				{"asymmetric_swapped", map[string]any{"up_mbps": 300, "down_mbps": 50}, "300", "50", false},
+				{"float_exact_int", map[string]any{"up_mbps": float64(120), "down_mbps": float64(240)}, "120", "240", false},
+				{"float32_exact_int", map[string]any{"up_mbps": float32(60), "down_mbps": float32(90)}, "60", "90", false},
+				{"json_number_max", map[string]any{"up_mbps": json.Number("100000"), "down_mbps": json.Number("100000")}, "100000", "100000", false},
+				{"int64_max", map[string]any{"up_mbps": int64(100000), "down_mbps": int64(1)}, "100000", "1", false},
+				{"numeric_strings_follow_rawIntStrict", map[string]any{"up_mbps": "150", "down_mbps": "250"}, "150", "250", false},
+			}
+			hashes := map[string]string{baseSpec.ConfigHash: "base"}
+			for _, tc := range validCases {
+				t.Run("valid_"+tc.name, func(t *testing.T) {
+					spec, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: clone(base, tc.extra)}, nil)
+					if err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					if gotUp := argValue(spec.Args, "--hy2-up-mbps"); gotUp != tc.wantUp {
+						t.Fatalf("--hy2-up-mbps=%q want %q (args=%v)", gotUp, tc.wantUp, spec.Args)
+					}
+					if gotDown := argValue(spec.Args, "--hy2-down-mbps"); gotDown != tc.wantDown {
+						t.Fatalf("--hy2-down-mbps=%q want %q (args=%v)", gotDown, tc.wantDown, spec.Args)
+					}
+					if tc.wantUp == "" && containsArg(spec.Args, "--hy2-up-mbps") {
+						t.Fatalf("unexpected --hy2-up-mbps flag in %v", spec.Args)
+					}
+					if tc.wantDown == "" && containsArg(spec.Args, "--hy2-down-mbps") {
+						t.Fatalf("unexpected --hy2-down-mbps flag in %v", spec.Args)
+					}
+					if tc.sameBase && spec.ConfigHash != baseSpec.ConfigHash {
+						t.Fatalf("zero bandwidth changed ConfigHash: got %s want %s", spec.ConfigHash, baseSpec.ConfigHash)
+					}
+					if !tc.sameBase && spec.ConfigHash == baseSpec.ConfigHash {
+						t.Fatalf("positive bandwidth did not change ConfigHash: %s", spec.ConfigHash)
+					}
+				})
+			}
+			// 校验不同带宽配置产生不同 ConfigHash
+			for _, hc := range []struct {
+				name  string
+				extra map[string]any
+			}{
+				{"up100", map[string]any{"up_mbps": 100}},
+				{"down100", map[string]any{"down_mbps": 100}},
+				{"up200", map[string]any{"up_mbps": 200}},
+				{"up100_down200", map[string]any{"up_mbps": 100, "down_mbps": 200}},
+				{"up200_down100", map[string]any{"up_mbps": 200, "down_mbps": 100}},
+			} {
+				spec, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: clone(base, hc.extra)}, nil)
+				if err != nil {
+					t.Fatalf("hash case %s failed: %v", hc.name, err)
+				}
+				if prev, dup := hashes[spec.ConfigHash]; dup {
+					t.Fatalf("ConfigHash collision between %s and %s: %s", prev, hc.name, spec.ConfigHash)
+				}
+				hashes[spec.ConfigHash] = hc.name
+			}
+			// 非法与 fail-closed 用例
+			badCases := []struct {
+				name  string
+				extra map[string]any
+			}{
+				{"up_negative", map[string]any{"up_mbps": -1}},
+				{"down_negative", map[string]any{"down_mbps": -1}},
+				{"up_over_max", map[string]any{"up_mbps": 100001}},
+				{"down_over_max", map[string]any{"down_mbps": 100001}},
+				{"down_string_text", map[string]any{"down_mbps": "abc"}},
+				{"up_float_frac", map[string]any{"up_mbps": 10.5}},
+				{"down_float_nan", map[string]any{"down_mbps": math.NaN()}},
+				{"up_float_inf", map[string]any{"up_mbps": math.Inf(1)}},
+				{"down_float_over_max", map[string]any{"down_mbps": float64(100001)}},
+				{"up_float32_frac", map[string]any{"up_mbps": float32(12.5)}},
+				{"up_json_decimal", map[string]any{"up_mbps": json.Number("100.0")}},
+				{"down_json_sci", map[string]any{"down_mbps": json.Number("1e2")}},
+				{"up_json_over_max", map[string]any{"up_mbps": json.Number("100001")}},
+				{"down_json_negative", map[string]any{"down_mbps": json.Number("-1")}},
+				{"up_bool", map[string]any{"up_mbps": true}},
+				{"down_nil", map[string]any{"down_mbps": nil}},
+				{"up_slice", map[string]any{"up_mbps": []any{100}}},
+				{"down_map", map[string]any{"down_mbps": map[string]any{"v": 100}}},
+				{"ignore_client_bw_true", map[string]any{"ignore_client_bandwidth": true}},
+				{"ignore_client_bw_with_bw", map[string]any{"ignore_client_bandwidth": true, "up_mbps": 100}},
+				{"ignore_client_bw_with_zero", map[string]any{"ignore_client_bandwidth": true, "up_mbps": 0, "down_mbps": 0}},
+				{"cap_positive", map[string]any{"bandwidth_cap_mbps": 100}},
+				{"cap_negative", map[string]any{"bandwidth_cap_mbps": -1}},
+				{"cap_string_positive", map[string]any{"bandwidth_cap_mbps": "100"}},
+				{"cap_positive_with_bw", map[string]any{"bandwidth_cap_mbps": 100, "up_mbps": 100}},
+			}
+			for _, tc := range badCases {
+				t.Run("reject_"+tc.name, func(t *testing.T) {
+					if _, err := TranslateInbound(&core.InboundConfig{Protocol: proto, Port: 443, Raw: clone(base, tc.extra)}, nil); err == nil {
+						t.Fatalf("expected error for %s (%v)", tc.name, tc.extra)
+					}
+				})
+			}
+		})
 	}
 }

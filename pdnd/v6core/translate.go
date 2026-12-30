@@ -548,6 +548,22 @@ func translateAnyTLS(r map[string]any, s *TranslatedInbound) error {
 	s.Args = []string{"--tls13-mode", "anytls", "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback"}
 	return nil
 }
+
+const maxHYBandwidthMbps = 100000
+
+func rawStrictNonNegInt(r map[string]any, key string, maxVal int) (int, bool, error) {
+	n, present, err := rawIntStrict(r, key)
+	if err != nil {
+		return 0, true, err
+	}
+	if n < 0 {
+		return 0, true, fmt.Errorf("v6core: %s must be non-negative", key)
+	}
+	if n > maxVal {
+		return 0, true, fmt.Errorf("v6core: %s out of range (max %d)", key, maxVal)
+	}
+	return n, present, nil
+}
 func translateHY(r map[string]any, s *TranslatedInbound, hy3 bool) error {
 	allowed := map[string]bool{"network": true, "obfs": true, "hop_ports": true, "hop_interval": true, "ignore_client_bandwidth": true, "udp_timeout": true, "up_mbps": true, "down_mbps": true, "bandwidth_cap_mbps": true, "adaptive_brutal": true, "hy3_caps": true, "hy3_mode": true, "udp_queue_size": true}
 	if e := rejectUnknown(r, allowed); e != nil {
@@ -560,17 +576,20 @@ func translateHY(r map[string]any, s *TranslatedInbound, hy3 bool) error {
 	if n := strings.ToLower(strings.TrimSpace(netRaw)); n != "" && n != "udp" {
 		return fmt.Errorf("v6core: hy2/hy3 network unsupported")
 	}
-	for _, k := range []string{"up_mbps", "down_mbps", "bandwidth_cap_mbps"} {
-		n, present, err := rawIntStrict(r, k)
-		if err != nil {
-			return err
-		}
-		if present && n < 0 {
-			return fmt.Errorf("v6core: %s must be non-negative", k)
-		}
-		if present && n > 0 {
-			return fmt.Errorf("v6core: %s unsupported", k)
-		}
+	upMbps, _, err := rawStrictNonNegInt(r, "up_mbps", maxHYBandwidthMbps)
+	if err != nil {
+		return err
+	}
+	downMbps, _, err := rawStrictNonNegInt(r, "down_mbps", maxHYBandwidthMbps)
+	if err != nil {
+		return err
+	}
+	if n, present, err := rawIntStrict(r, "bandwidth_cap_mbps"); err != nil {
+		return err
+	} else if present && n < 0 {
+		return fmt.Errorf("v6core: bandwidth_cap_mbps must be non-negative")
+	} else if present && n > 0 {
+		return fmt.Errorf("v6core: bandwidth_cap_mbps unsupported")
 	}
 	if b, present, err := rawBoolStrict(r, "ignore_client_bandwidth"); err != nil {
 		return err
@@ -681,6 +700,12 @@ func translateHY(r map[string]any, s *TranslatedInbound, hy3 bool) error {
 		s.Args = append(s.Args, "--hy3")
 	}
 	s.Args = append(s.Args, "--listen", net.JoinHostPort(s.ListenIP, strconv.Itoa(s.Port)), "--allow-non-loopback", "--quic-cc", "bbr")
+	if upMbps > 0 {
+		s.Args = append(s.Args, "--hy2-up-mbps", strconv.Itoa(upMbps))
+	}
+	if downMbps > 0 {
+		s.Args = append(s.Args, "--hy2-down-mbps", strconv.Itoa(downMbps))
+	}
 	if e = topologyArgs(r, &s.Args, &s.SecretFiles, &s.ExtraSecrets, hy3); e != nil {
 		return e
 	}

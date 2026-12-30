@@ -287,6 +287,9 @@ func checkMultiWorkerSupport(spec *TranslatedInbound) string {
 			flags["--hy3-obfs2"] || flags["--hy3-weaknet"] || flags["--hy3-tcp-fallback"] {
 			return "quic_obfs_or_ext_unsupported"
 		}
+		if hasPositiveIntFlag(spec.Args, "--hy2-up-mbps") || hasPositiveIntFlag(spec.Args, "--hy2-down-mbps") {
+			return "hy2_directional_bandwidth_limit"
+		}
 		return ""
 	case "shadowsocks", "ss2022":
 		method := strings.ToLower(strings.TrimSpace(spec.SS2022Method))
@@ -394,6 +397,26 @@ func findFlagValue(args []string, flag string) string {
 		}
 	}
 	return ""
+}
+
+func hasPositiveIntFlag(args []string, flag string) bool {
+	prefix := flag + "="
+	for i := 0; i < len(args); i++ {
+		var raw string
+		switch {
+		case args[i] == flag && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--"):
+			raw = args[i+1]
+			i++
+		case strings.HasPrefix(args[i], prefix):
+			raw = strings.TrimPrefix(args[i], prefix)
+		default:
+			continue
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && n > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func appendWorkerArgs(args []string, decision WorkerDecision) []string {
