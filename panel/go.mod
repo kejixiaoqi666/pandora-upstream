@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-gonic/gin v1.13.0
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-redis/redis_rate/v10 v10.0.1
 	github.com/golang-jwt/jwt/v5 v5.4.0
