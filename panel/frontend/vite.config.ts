@@ -122,6 +122,15 @@ const testIconAlias = [
     replacement: here('./node_modules/@hugeicons-pro/core-stroke-rounded/dist/esm/index.min.js'),
   },
 ]
+// 构建与 serve 的桶入口：4.5 起包的缺省 ESM 入口 index.js 把全部图标内联成一个模块，打包器只能把它整个放进一个 chunk，
+// 各页懒加载分包用到的图标全被拉进首屏主包（后台首屏 JS 多 37KB，超 panel/web 的 firstScreenBudget）。
+// 逐文件转出的桶入口改名 index.barrel.js（只挂在 exports 的 webpack 条件下），这里直接指过去，每个图标仍是单独模块、随用到它的分包走。
+const buildIconAlias = [
+  {
+    find: /^@hugeicons-pro\/core-stroke-rounded$/,
+    replacement: here('./node_modules/@hugeicons-pro/core-stroke-rounded/dist/esm/index.barrel.js'),
+  },
+]
 
 // ---------------------------------------------------------------------------
 // 版本号：后台登录页与侧栏的「r55」由构建时注入，发布链设 PANDORA_RELEASE，本地为 dev。
@@ -159,7 +168,7 @@ export default defineConfig(({ mode, command }) => {
     // 会按自己的依赖表重建缓存，先启动的那端再取它独有的依赖就是 504 Outdated Optimize Dep，用到它的页面整页进错误边界
     //（12-24：两端假后端一起启动、界面守卫同时起两份 vite 时必现）
     cacheDir: here(`./node_modules/.vite-${entry}`),
-    resolve: { alias: [srcAlias] },
+    resolve: { alias: [...buildIconAlias, srcAlias] },
     plugins: [
       react(),
       // Tailwind v4 全站启用（src/styles/tailwind.css）：只编译含 Tailwind 指令的入口样式，CSS Modules 原样通过
@@ -211,7 +220,7 @@ function singlePageConfig(page: typeof IMPORT_PAGE | typeof REDEEM_PAGE | typeof
     root: here(`./src/customer/${page}`),
     base: './',
     publicDir: false as const,
-    resolve: { alias: [srcAlias] },
+    resolve: { alias: [...buildIconAlias, srcAlias] },
     plugins: [react(), inlineSinglePage(`${page}.html`)],
     build: {
       outDir: here('./dist/customer'),

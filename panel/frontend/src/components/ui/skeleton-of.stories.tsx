@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { rectsOf } from 'skullet/internal'
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
 import { Input, Switch } from '../../ui'
 import { Button } from './button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './card'
@@ -60,7 +60,10 @@ export const 默认: Story = {
     await expect(bars(canvasElement)).toHaveLength(10)
     const button = canvasElement.querySelector('button')!
     await expect(button).not.toBeVisible()
-    await expect(bars(canvasElement).some((bar) => Math.abs(bar.offsetWidth - button.offsetWidth) <= 1)).toBe(true)
+    // 宽度等网页字体到齐、组件重量之后再比：Playwright 1.66 的 Chromium 里 play 开始时字体常常还在加载，
+    // 那一刻按钮与灰条量的是两种字体下的宽度（81 对 86）；字体换上后按钮变窄，skullet 在下一帧重量灰条，两边都是 72。
+    // 重量的时机由 skullet 自己排，慢机器上两帧不够，所以反复核对同一条断言直到成立（waitFor 缺省 1 秒），容差不放宽。
+    await waitFor(() => expect(bars(canvasElement).some((bar) => Math.abs(bar.offsetWidth - button.offsetWidth) <= 1)).toBe(true))
     const status = canvasElement.querySelector('[data-slot="skeleton-of"]')!
     await expect(status).toHaveAttribute('aria-busy', 'true')
     await expect(status).toHaveAccessibleName('套餐加载中')
