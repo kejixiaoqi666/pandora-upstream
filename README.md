@@ -155,7 +155,7 @@ panel/internal/
 
 ### 本地开发
 
-开发只需要 Go（`go.mod` 的版本）、Node 22.12+ 与 Docker（数据基座用）。命令都在 `panel/` 下执行，`make help` 列出全部目标。Amp 的 orb 里这些由 `.agents/setup` 装好，`dev/.env` 也已生成，「第一次用」的 `cp` 一步可以跳过。
+开发只需要 Go（`go.mod` 的版本）、Node 22.18+ 与 Docker（数据基座用）。命令都在 `panel/` 下执行，`make help` 列出全部目标。Amp 的 orb 里这些由 `.agents/setup` 装好，`dev/.env` 也已生成，「第一次用」的 `cp` 一步可以跳过。
 
 第一次用：
 
@@ -325,7 +325,7 @@ sudo bash /opt/pandora-release/v1.2.3/pandora-panel_v1.2.3_linux_amd64/deploy/in
 
 ### 2. 从源码打包
 
-在有 Go、Node 22.12+/npm、GNU tar、curl 的机器上（不需要是目标机器）：
+在有 Go、Node 22.18+/npm、GNU tar、curl 的机器上（不需要是目标机器）：
 
 ```bash
 cd panel && ./deploy/build-release.sh /path/to/dist
