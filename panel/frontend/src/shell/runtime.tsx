@@ -1,7 +1,7 @@
 import { CSPProvider } from '@base-ui/react/csp-provider'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
-import { createApiClient, noContent, type ApiClient } from '../core/api'
+import { createApiClient, noContent, type ApiClient, type RefreshPreload } from '../core/api'
 import { bootRefreshStale, takeBootRefresh } from '../core/boot-refresh'
 import { createQueryClient } from '../core/query'
 import { clearSnapshot } from '../core/snapshot-clear'
@@ -35,7 +35,7 @@ export function createAppRuntime(
   options: {
     restoreSession?: boolean
     /** 首帧前那次 refresh 顺带回的首屏数据（见 core/api.ts 的 onRefreshPreload）：入口按自己的 schema 校验后写进查询缓存 */
-    onRefreshPreload?: (preload: { me_subscriptions: unknown }, queryClient: QueryClient) => void
+    onRefreshPreload?: (preload: RefreshPreload, queryClient: QueryClient) => void
   } = {},
 ): AppRuntime {
   const tokens = createTokenStore(app)

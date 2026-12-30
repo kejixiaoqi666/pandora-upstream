@@ -309,8 +309,11 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	}
 	subH := subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin)
 	subH.UseGuard(svc.security)
-	// 用户端冷启动的 refresh 顺带回「我的套餐」，省一轮往返（auth/handler/preload.go）
-	authH.UsePreload(subH.MySubscriptions)
+	orderH := orderh.New(svc.order, svc.limiter)
+	// 用户端冷启动的 refresh 顺带回首屏数据，省一轮往返（auth/handler/preload.go）：
+	// 停在「我的套餐」时回套餐，停在订单页时回待支付单
+	authH.UsePreload(authh.PreloadSubscriptions, subH.MySubscriptions)
+	authH.UsePreload(authh.PreloadPendingOrders, orderH.MyPendingOrders)
 	// 订阅导入页是用户端产物里的 import.html（前端 vite --mode import 构建，webapp 不下发它）；
 	// 没构建的二进制里没有，浏览器打开订阅链接就和 App 一样拿到配置
 	if shell, err := fs.ReadFile(web.CustomerApp, "import.html"); err != nil {
@@ -345,7 +348,7 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		fleeth.New(svc.fleet),
 		usageh.New(svc.usage),
 		paymenth.New(svc.payment, svc.limiter),
-		orderh.New(svc.order, svc.limiter),
+		orderH,
 		giftcardh.New(svc.giftcard, svc.limiter),
 		securityh.New(svc.security, svc.limiter),
 		commissionh.New(svc.commission),

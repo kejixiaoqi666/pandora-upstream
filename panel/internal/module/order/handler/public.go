@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -390,7 +391,7 @@ func (h *Handler) myOrders(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	res, err := h.svc.MyOrders(c.Request.Context(), service.ListFilter{
+	out, err := h.myOrderList(c.Request.Context(), service.ListFilter{
 		Statuses: splitStatuses(c.Query("status")),
 		Limit:    limit,
 		Offset:   offset,
@@ -399,12 +400,21 @@ func (h *Handler) myOrders(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	out, err := myOrdersFrom(res)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
 	httpx.OK(c, out)
+}
+
+// MyPendingOrders 是 GET /orders?status=pending_payment（不带分页参数）的正文，主体取自 ctx。
+// 用户端停在订单页冷启动时，refresh 经它把同一份正文顺带回去（auth handler 的 UsePreload）。
+func (h *Handler) MyPendingOrders(ctx context.Context) (any, error) {
+	return h.myOrderList(ctx, service.ListFilter{Statuses: []string{service.StatusPending}, Limit: customerListDefault})
+}
+
+func (h *Handler) myOrderList(ctx context.Context, f service.ListFilter) (myOrdersResponse, error) {
+	res, err := h.svc.MyOrders(ctx, f)
+	if err != nil {
+		return myOrdersResponse{}, err
+	}
+	return myOrdersFrom(res)
 }
 
 // myOrder 用户端订单详情。

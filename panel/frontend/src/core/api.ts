@@ -106,10 +106,10 @@ export interface ApiClientOptions {
   /** 首帧前那次 refresh 发出以后别的标签页登录或退出过（`core/boot-refresh.ts` 的 `bootRefreshStale`）：为真时丢掉它的响应、重新 refresh。 */
   bootRefreshStale?: () => boolean
   /**
-   * refresh 的响应顺带回了首屏数据（首帧前那次带 `?preload=subscriptions`，见 theme-boot.js）：写内存令牌之前交给它，
-   * 登录状态一变成 signed-in，页面与预取就能直接用缓存。正文未经校验，由接收方按自己的 schema 解析。
+   * refresh 的响应顺带回了首屏数据（首帧前那次带 `?preload=subscriptions` 或 `pending_orders`，见 theme-boot.js）：
+   * 写内存令牌之前交给它，登录状态一变成 signed-in，页面与预取就能直接用缓存。正文未经校验，由接收方按自己的 schema 解析。
    */
-  onRefreshPreload?: (preload: { me_subscriptions: unknown }) => void
+  onRefreshPreload?: (preload: RefreshPreload) => void
   /**
    * 每个请求都带同源 cookie（缺省只有 withCookies 的接口带）。只给开发构建：经 Amp 预览打开时，
    * 预览靠它自己的登录 cookie 放行每个请求，不带就被 302 到 Amp 登录页、页面掉回登录。正式构建不开。
@@ -147,7 +147,14 @@ const tokenResponseSchema = z.object({
   token_type: z.literal('Bearer'),
   expires_in: z.number(),
   me_subscriptions: z.unknown().optional(),
+  pending_orders: z.unknown().optional(),
 })
+
+/** refresh 顺带回的首屏数据：每次至多一项，缺席的不带 */
+export interface RefreshPreload {
+  me_subscriptions?: unknown
+  pending_orders?: unknown
+}
 
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true || (error instanceof DOMException && error.name === 'AbortError')
@@ -230,7 +237,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
     if (res.ok) {
       const data = await parse(res, tokenResponseSchema)
-      if (data.me_subscriptions !== undefined) options.onRefreshPreload?.({ me_subscriptions: data.me_subscriptions })
+      const { me_subscriptions, pending_orders } = data
+      if (me_subscriptions !== undefined || pending_orders !== undefined) options.onRefreshPreload?.({ me_subscriptions, pending_orders })
       tokens.set(data.access_token)
       return true
     }

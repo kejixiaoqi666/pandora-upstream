@@ -15,8 +15,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// 冷启动 refresh 顺带回「我的套餐」：只在用户端、带 preload=subscriptions 时，以这次新换出的令牌的主人取；
-// 取不到照旧只回令牌。
+// 冷启动 refresh 顺带回首屏数据：只在用户端、带认得的 preload 时，以这次新换出的令牌的主人取，
+// 每个取值只回自己那一项；取不到照旧只回令牌。
 func TestRefreshPreload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	owner := uuid.New()
@@ -33,7 +33,12 @@ func TestRefreshPreload(t *testing.T) {
 		e := gin.New()
 		e.Use(httpx.Errors())
 		h := New(f, nil, Options{AuthPerMin: 10})
-		h.UsePreload(preload)
+		h.UsePreload(PreloadSubscriptions, preload)
+		// 待支付单用另一份读取，回出来带上标记，好分清两项没串
+		h.UsePreload(PreloadPendingOrders, func(ctx context.Context) (any, error) {
+			v, err := preload(ctx)
+			return map[string]any{"pending": v}, err
+		})
 		e.Use(h.Authenticate(aud), h.DomainGuard(aud))
 		k := route.Kit{RequireAuth: h.RequireAuth()}
 		if aud == authn.AudiencePublic {
@@ -79,20 +84,42 @@ func TestRefreshPreload(t *testing.T) {
 		t.Fatalf("带旧令牌时取错了人: %s", rec.Body.String())
 	}
 
+	// 停在订单页：只回待支付单，同样按新令牌的主人取
+	m = call(pub, "/v1/auth/refresh?preload=pending_orders", publicRefreshCookie)
+	if want := `{"pending":{"user":"` + owner.String() + `"}}`; string(m["pending_orders"]) != want {
+		t.Fatalf("pending_orders = %s, want %s", m["pending_orders"], want)
+	}
+	if v, ok := m["me_subscriptions"]; ok {
+		t.Fatalf("preload=pending_orders 不该带套餐: %s", v)
+	}
+	if v, ok := call(pub, "/v1/auth/refresh?preload=subscriptions", publicRefreshCookie)["pending_orders"]; ok {
+		t.Fatalf("preload=subscriptions 不该带待支付单: %s", v)
+	}
+
 	for name, path := range map[string]string{
 		"不带参数":  "/v1/auth/refresh",
 		"认不得的值": "/v1/auth/refresh?preload=orders",
 	} {
-		if v, ok := call(pub, path, publicRefreshCookie)["me_subscriptions"]; ok {
-			t.Fatalf("%s 不该带数据: %s", name, v)
+		m := call(pub, path, publicRefreshCookie)
+		for _, key := range []string{"me_subscriptions", "pending_orders"} {
+			if v, ok := m[key]; ok {
+				t.Fatalf("%s 不该带 %s: %s", name, key, v)
+			}
 		}
 	}
-	if v, ok := call(engine(authn.AudienceAdmin, whose), "/v1/auth/refresh?preload=subscriptions", adminRefreshCookie)["me_subscriptions"]; ok {
+	admin := engine(authn.AudienceAdmin, whose)
+	if v, ok := call(admin, "/v1/auth/refresh?preload=subscriptions", adminRefreshCookie)["me_subscriptions"]; ok {
 		t.Fatalf("后台不该带数据: %s", v)
+	}
+	if v, ok := call(admin, "/v1/auth/refresh?preload=pending_orders", adminRefreshCookie)["pending_orders"]; ok {
+		t.Fatalf("后台不该带待支付单: %s", v)
 	}
 	failing := engine(authn.AudiencePublic, func(context.Context) (any, error) { return nil, errors.New("db down") })
 	if v, ok := call(failing, "/v1/auth/refresh?preload=subscriptions", publicRefreshCookie)["me_subscriptions"]; ok {
 		t.Fatalf("取失败时不该带数据: %s", v)
+	}
+	if v, ok := call(failing, "/v1/auth/refresh?preload=pending_orders", publicRefreshCookie)["pending_orders"]; ok {
+		t.Fatalf("取失败时不该带待支付单: %s", v)
 	}
 }
 

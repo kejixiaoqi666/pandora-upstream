@@ -649,6 +649,16 @@ describe('refreshSession', () => {
     expect(seen).toHaveLength(1)
   })
 
+  it('hands the pending orders over on their own when the orders page asked for them', async () => {
+    const seen: unknown[] = []
+    const pending = { orders: [], total: 0, counts: { open: 0, paid: 0, closed: 0 } }
+    const env = setup([json(200, { access_token: 'tok-own', token_type: 'Bearer', expires_in: 900, pending_orders: pending })], {
+      onRefreshPreload: (p) => seen.push(p),
+    }, null)
+    expect(await env.client.refreshSession()).toBe(true)
+    expect(seen).toEqual([{ me_subscriptions: undefined, pending_orders: pending }])
+  })
+
   it('drops the early refresh, token and preloaded data alike, when another tab signed in or out after it was sent', async () => {
     const seen: unknown[] = []
     const stale = json(200, { access_token: 'tok-A', token_type: 'Bearer', expires_in: 900, me_subscriptions: { subscriptions: ['A'] } })

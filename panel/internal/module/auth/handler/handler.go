@@ -49,7 +49,7 @@ type Options struct {
 type Handler struct {
 	svc     Auth
 	tokens  APITokens          // AI 运维令牌的后台接口；没接上（单测）时不挂那三条路由
-	preload Preload            // 用户端冷启动 refresh 顺带回的「我的套餐」（preload.go）；没接上时不带
+	preload map[string]Preload // 用户端冷启动 refresh 顺带回的首屏数据，键是 preload 的取值（preload.go）；没接上的不带
 	lim     *ratelimit.Limiter // nil 时不挂限流（单测用）
 	opt     Options
 	cop     *http.CrossOriginProtection
@@ -192,7 +192,7 @@ func (h *Handler) refresh(aud string) gin.HandlerFunc {
 			return
 		}
 		h.setRefreshCookie(c, aud, t.Refresh, t.RefreshExpires)
-		httpx.OK(c, refreshResponse{tokenResponse: tokenOut(t), MeSubscriptions: h.preloadFor(c, aud, t.AccessToken)})
+		httpx.OK(c, h.refreshOut(c, aud, t))
 	}
 }
 

@@ -79,10 +79,18 @@
       !/^#\/(quick-login|mail-login)\//.test(path)
     ) {
       // 用户端停在「我的套餐」（空地址按它算，同 customer/main.tsx 的预取口径）时让面板顺带回套餐正文，
-      // 省掉 refresh 回来再取套餐那一轮往返；正文由 api.ts 交给入口校验后写进查询缓存（auth handler 的 preload.go）
-      var preload = app === 'customer' && (path === '' || path === '#' || path === '#/' || path === '#/subs')
+      // 停在订单页（含点开的一笔）时顺带回待支付单：页面第一次画就知道有没有待支付，不会先画骨架再被顶下去。
+      // 省掉 refresh 回来再取的那一轮往返；正文由 api.ts 交给入口校验后写进查询缓存（auth handler 的 preload.go）
+      var preload =
+        app !== 'customer'
+          ? ''
+          : path === '' || path === '#' || path === '#/' || path === '#/subs'
+            ? 'subscriptions'
+            : /^#\/orders(\/|$)/.test(path)
+              ? 'pending_orders'
+              : ''
       var send = function () {
-        return window.fetch(preload ? 'v1/auth/refresh?preload=subscriptions' : 'v1/auth/refresh', {
+        return window.fetch(preload ? 'v1/auth/refresh?preload=' + preload : 'v1/auth/refresh', {
           method: 'POST',
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',

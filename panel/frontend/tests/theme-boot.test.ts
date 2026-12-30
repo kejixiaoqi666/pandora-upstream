@@ -235,21 +235,25 @@ describe('theme-boot.js early refresh', () => {
     await expect(pending).resolves.toBe('RESPONSE')
   })
 
-  // 只有落在「我的套餐」的冷启动才要面板顺带回套餐正文：别的页面用不上，白占一次查库
+  // 落在「我的套餐」的冷启动要套餐正文，落在订单页的要待支付单：别的页面用不上，白占一次查库
   it.each([
-    ['', true],
-    ['#/', true],
-    ['#/subs', true],
-    ['#/subs?x=1', true],
-    ['#/plans', false],
-    ['#/subs/abc', false],
-    ['#/wallet', false],
-  ])('customer at %j asks for the subscriptions preload: %s', (hash, preload) => {
-    expect(boot('customer', { hash }).calls[0]?.url).toBe(preload ? 'v1/auth/refresh?preload=subscriptions' : 'v1/auth/refresh')
+    ['', 'subscriptions'],
+    ['#/', 'subscriptions'],
+    ['#/subs', 'subscriptions'],
+    ['#/subs?x=1', 'subscriptions'],
+    ['#/orders', 'pending_orders'],
+    ['#/orders?status=paid', 'pending_orders'],
+    ['#/orders/abc?paid=1', 'pending_orders'],
+    ['#/ordersx', null],
+    ['#/plans', null],
+    ['#/subs/abc', null],
+    ['#/wallet', null],
+  ])('customer at %j asks for the %s preload', (hash, preload) => {
+    expect(boot('customer', { hash }).calls[0]?.url).toBe(preload ? `v1/auth/refresh?preload=${preload}` : 'v1/auth/refresh')
   })
 
-  it('admin never asks for the preload, even on #/subs', () => {
-    expect(boot('admin', { hash: '#/subs' }).calls[0]?.url).toBe('v1/auth/refresh')
+  it.each(['#/subs', '#/orders'])('admin never asks for a preload, even on %s', (hash) => {
+    expect(boot('admin', { hash }).calls[0]?.url).toBe('v1/auth/refresh')
   })
 
   it('sends without navigator.locks too', () => {
