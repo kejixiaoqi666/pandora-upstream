@@ -631,7 +631,8 @@ describe('refreshSession', () => {
 
   it('hands the preloaded first-screen data over before the token is set, and only when the response carries it', async () => {
     const seen: { data: unknown; tokenAtCall: string | null }[] = []
-    const withData = json(200, { access_token: 'tok-boot', token_type: 'Bearer', expires_in: 900, me_subscriptions: { subscriptions: [] } })
+    // 订单页那次带的是待支付单：两项各自原样交出去
+    const withData = json(200, { access_token: 'tok-boot', token_type: 'Bearer', expires_in: 900, me_subscriptions: { subscriptions: [] }, pending_orders: { orders: [] } })
     let boot: Promise<Response> | null = Promise.resolve(withData)
     const env = setup([refreshOk('tok-own')], {
       bootRefresh: () => {
@@ -639,24 +640,14 @@ describe('refreshSession', () => {
         boot = null
         return p
       },
-      onRefreshPreload: (p) => seen.push({ data: p.me_subscriptions, tokenAtCall: env.tokens.get() }),
+      onRefreshPreload: (p) => seen.push({ data: p, tokenAtCall: env.tokens.get() }),
     }, null)
     expect(await env.client.refreshSession()).toBe(true)
     // 先交数据、后写令牌：signed-in 的订阅者（预取、页面）一醒来缓存里就有
-    expect(seen).toEqual([{ data: { subscriptions: [] }, tokenAtCall: null }])
+    expect(seen).toEqual([{ data: { me_subscriptions: { subscriptions: [] }, pending_orders: { orders: [] } }, tokenAtCall: null }])
     expect(env.tokens.get()).toBe('tok-boot')
     expect(await env.client.refreshSession()).toBe(true)
     expect(seen).toHaveLength(1)
-  })
-
-  it('hands the pending orders over on their own when the orders page asked for them', async () => {
-    const seen: unknown[] = []
-    const pending = { orders: [], total: 0, counts: { open: 0, paid: 0, closed: 0 } }
-    const env = setup([json(200, { access_token: 'tok-own', token_type: 'Bearer', expires_in: 900, pending_orders: pending })], {
-      onRefreshPreload: (p) => seen.push(p),
-    }, null)
-    expect(await env.client.refreshSession()).toBe(true)
-    expect(seen).toEqual([{ me_subscriptions: undefined, pending_orders: pending }])
   })
 
   it('drops the early refresh, token and preloaded data alike, when another tab signed in or out after it was sent', async () => {
