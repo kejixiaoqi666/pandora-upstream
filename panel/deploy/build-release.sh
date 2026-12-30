@@ -206,7 +206,9 @@ ensure_geoip_cache() {
   command -v curl >/dev/null 2>&1 || { echo "missing curl to fetch ${name}.xdb" >&2; exit 1; }
   mkdir -p "$cache_dir"
   tmp="$(mktemp "$cache_dir/.${name}.XXXXXX")"
-  curl -fsSL --retry 3 -o "$tmp" "${!url_var}"
+  # 上游是 GitHub 的原始文件地址，偶尔连着几秒回 503：缺省的 1、2、4 秒退避三次都落在同一段里（12-28 候选包编译因此红过一次），
+  # 改成每次隔 5 秒、最多 5 次
+  curl -fsSL --retry 5 --retry-delay 5 -o "$tmp" "${!url_var}"
   digest="$(sha256sum "$tmp" | awk '{print $1}')"
   if [ "$digest" != "${!sha_var}" ]; then
     rm -f "$tmp"
