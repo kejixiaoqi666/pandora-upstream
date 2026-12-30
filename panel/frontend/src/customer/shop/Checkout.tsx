@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Btn } from '../kit/Btn'
+import { SectionTitle } from '../kit/List'
 import { call, keepKey, newKey, ShopError } from './api'
 import { defaultMethod, methodKey, monthly, money, periodLabel, saveOrder, type OrderRef } from './logic'
 import { Err, MethodPicker, Option, Options, usePayMethods } from './parts'
@@ -52,7 +53,7 @@ export function Checkout({ s, prices, link, onOrdered }: Props) {
 
   return (
     <>
-      <h3 className={css.sectionTitle}>买多久</h3>
+      <SectionTitle as="h3">买多久</SectionTitle>
       <Options label="买多久">
         {prices.map((p) => {
           const per = monthly(p)
@@ -73,7 +74,7 @@ export function Checkout({ s, prices, link, onOrdered }: Props) {
         })}
       </Options>
 
-      <h3 className={css.sectionTitle}>付款方式</h3>
+      <SectionTitle as="h3">付款方式</SectionTitle>
       <MethodPicker
         {...methods}
         amount={amount}
@@ -85,16 +86,18 @@ export function Checkout({ s, prices, link, onOrdered }: Props) {
         }}
       />
 
-      <div className={css.total}>
-        <span className={css.muted}>{link ? '续费' : '实付'}</span>
-        <span key={total} className={`${css.totalAmount} ${css.enter}`}>
-          {money(total)}
-        </span>
-      </div>
-      <Err text={err} />
-      <Btn tone="hot" full busy={busy} disabled={!method} onClick={() => void order()}>
-        {err ? '重试' : `去付款 ${money(total)}`}
-      </Btn>
+      <section className={css.card} aria-label="合计">
+        <div className={css.total}>
+          <span className={css.muted}>{link ? '续费' : '实付'}</span>
+          <span key={total} className={`${css.totalAmount} ${css.enter}`}>
+            {money(total)}
+          </span>
+        </div>
+        <Err text={err} />
+        <Btn tone="hot" full busy={busy} disabled={!method} onClick={() => void order()}>
+          {err ? '重试' : `去付款 ${money(total)}`}
+        </Btn>
+      </section>
     </>
   )
 }

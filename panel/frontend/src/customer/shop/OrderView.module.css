@@ -29,6 +29,14 @@
   width: 200px;
   height: 200px;
   margin: 0 auto;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* 卡里的小标题（付款方式）：下面的单选行贴着卡的两边 */
+.label {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-semibold);
 }

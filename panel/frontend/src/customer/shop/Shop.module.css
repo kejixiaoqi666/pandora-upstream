@@ -1,147 +1,86 @@
-/* 分销分站：手机优先的单列小店，桌面居中一列（最宽 560）。配色在 shop.css（蓝白，不跟站点主题） */
+/* 分销分站：照订阅导入页（../import/ImportPage.module.css）的样子，单列 560；配色同一份蓝色主题（../blue-theme.ts）。
+   灰底上放白卡：大圆角、极淡阴影、无描边；分区小标题、列表卡、按钮用 kit 的 SectionTitle、Rows / Row、Btn。 */
 
 .page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-  color: var(--text);
-}
-
-.col {
-  width: 100%;
   max-width: 560px;
   margin: 0 auto;
-  padding: 0 var(--space-16);
+  padding: var(--space-32) var(--space-16);
 }
 
-/* ---- 页头：浅蓝渐变底，店名、简介、TG ---- */
-.hero {
-  background: linear-gradient(180deg, var(--shop-hero-top), var(--shop-hero-bottom));
-  padding: var(--space-32) 0 var(--space-24);
-}
-
-.brandRow {
+/* 店名、简介与 TG：左边和分区标题、卡片外的说明对齐（都缩进 4），同导入页 */
+.head {
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
-}
-
-.mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: var(--brand);
-  color: var(--on-brand);
-  font-size: var(--fs-h3);
-  font-weight: var(--fw-semibold);
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--brand) 28%, transparent);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: 0 var(--space-4) var(--space-16);
 }
 
 .title {
   margin: 0;
-  font-size: var(--fs-h1);
+  font-size: var(--fs-h3);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-heading);
-  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
 .tagline {
-  margin: 2px 0 0;
+  margin: 0;
   color: var(--text-2);
   font-size: var(--fs-body-sm);
 }
 
-.intro {
-  margin: var(--space-16) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.tg {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-16);
-  min-height: 40px;
-  padding: 0 var(--space-16);
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--brand-line);
-  color: var(--brand);
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
-  text-decoration: none;
-}
-
-.tg:hover {
-  background: var(--brand-tint);
-}
-
-/* ---- 主体 ---- */
-.main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-24);
-  padding-bottom: var(--space-32);
+/* 加群：同导入页链接卡里的浅蓝按钮；分销商自己写的文字，放不下时折行 */
+.join,
+.join:hover {
+  height: auto;
+  margin-top: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  background: var(--brand-soft);
+  box-shadow: none;
+  color: var(--brand-ink);
+  line-height: var(--lh-heading);
+  white-space: normal;
 }
 
 .tabs {
+  display: flex;
   width: 100%;
+  margin: 0 0 var(--space-16);
 }
 
 .tabs > button {
   flex: 1;
 }
 
-.tabs > button[aria-checked='true'] {
-  color: var(--brand);
-}
-
+/* 一个页签、一张单里的内容：卡片之间 16；kit 的分区标题自带上下外边距 */
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
 }
 
+.panel > h2,
+.panel > h3 {
+  margin-block: var(--space-8) calc(var(--space-12) - var(--space-16));
+}
+
+/* 白卡：同导入页的用量卡 */
 .card {
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
-  padding: var(--space-24) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  padding: var(--space-16) var(--space-24);
+  border-radius: 20px;
   background: var(--surface);
-  box-shadow: var(--shop-shadow);
-}
-
-@media (min-width: 640px) {
-  .card {
-    padding: var(--space-24);
-  }
+  box-shadow: var(--lift);
 }
 
 .h2 {
   margin: 0;
-  font-size: var(--fs-h3);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-heading);
-}
-
-.sectionTitle {
-  margin: 0 0 calc(var(--space-8) * -1);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
 }
 
 .muted {
@@ -150,93 +89,20 @@
   font-size: var(--fs-body-sm);
 }
 
+/* 「‹ 换个套餐」这类返回：kit 的文字按钮，左边和卡片外的文字对齐 */
 .back {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 40px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--brand);
-  font: inherit;
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
-  cursor: pointer;
 }
 
-.card > .back:first-child {
-  margin: calc(var(--space-8) * -1) 0 calc(var(--space-8) * -1);
-}
-
-/* 卡片底部居中的次要动作（换个付款方式、回到小店） */
 .center {
   align-self: center;
 }
 
-/* ---- 套餐卡 ---- */
-.plans {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.plan {
-  display: flex;
-  align-items: center;
-  gap: var(--space-16);
-  width: 100%;
-  padding: var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--shop-shadow);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color var(--motion-dur-fast) var(--motion-ease-standard),
-    transform var(--motion-dur-fast) var(--motion-ease-standard);
-}
-
-.plan:hover {
-  border-color: var(--brand-line);
-}
-
-.plan:active {
-  transform: scale(0.99);
-}
-
-.plan:focus-visible,
-.option:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
-.planMain {
-  flex: 1;
-  min-width: 0;
-}
-
-.planName {
-  display: block;
-  font-size: var(--fs-h3);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-heading);
-}
-
+/* ---- 套餐（kit 的 Rows / Row） ---- */
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4) var(--space-12);
-  margin-top: var(--space-8);
-  color: var(--text-2);
-  font-size: var(--fs-body-sm);
+  gap: 0 var(--space-12);
 }
 
 .facts > span {
@@ -245,39 +111,62 @@
   gap: var(--space-4);
 }
 
-.facts svg {
-  color: var(--brand);
-}
-
-.planPrice {
+.price {
+  display: flex;
   flex: none;
+  flex-direction: column;
+  align-items: flex-end;
   text-align: right;
 }
 
 .amount {
-  font-size: var(--fs-h2);
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
   color: var(--text);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
+  font-variant-numeric: tabular-nums;
 }
 
 .per {
-  color: var(--text-2);
   font-size: var(--fs-body-sm);
+  font-weight: var(--fw-regular);
+  color: var(--text-2);
 }
 
 .from {
-  display: block;
   color: var(--text-2);
   font-size: var(--fs-caption);
 }
 
-/* ---- 单选列表（买多久、付款方式） ---- */
+/* 套餐行有两行说明：上下比 kit 的行多留一点（kit 的 button.row 带元素名，这里叠一次类名压过它） */
+.planRow.planRow {
+  min-height: 76px;
+  padding-block: var(--space-12);
+}
+
+/* 套餐的加载占位：和三行套餐的白卡一样高 */
+.skel {
+  height: 228px; /* 几何：3 × 76 */
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+/* ---- 单选列表（买多久、付款方式）：长得同 kit 的列表卡与行，行首一个圆点 ---- */
 .options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow: hidden;
+}
+
+/* 在白卡里（订单页）不再套卡：行贴着卡的两边 */
+.card .options {
+  margin-inline: calc(var(--space-24) * -1);
+  border-radius: 0;
+  box-shadow: 0 -1px 0 var(--border), 0 1px 0 var(--border);
 }
 
 .option {
@@ -285,28 +174,36 @@
   align-items: center;
   gap: var(--space-12);
   width: 100%;
-  min-height: 56px;
-  padding: var(--space-8) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: inherit;
+  min-height: 62px;
+  padding: var(--space-8) var(--space-24);
+  border: 0;
+  background: transparent;
+  color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color var(--motion-dur-fast) var(--motion-ease-standard),
-    background-color var(--motion-dur-fast) var(--motion-ease-standard);
+  transition: background var(--motion-dur-fast) var(--motion-ease-standard);
+}
+
+.option + .option {
+  box-shadow: 0 -1px 0 var(--border);
 }
 
 .compact .option {
-  min-height: 48px;
+  min-height: 52px;
+}
+
+.option:hover:not(:disabled) {
+  background: var(--surface-2);
 }
 
 .option[aria-checked='true'] {
-  border-color: var(--brand);
-  background: var(--shop-pick-bg);
-  box-shadow: inset 0 0 0 1px var(--brand);
+  background: var(--brand-tint);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .option:disabled {
@@ -316,8 +213,8 @@
 
 .dot {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 20px; /* 几何 */
+  height: 20px; /* 几何 */
   border: 2px solid var(--border-strong);
   border-radius: 50%;
   transition: border var(--motion-dur-fast) var(--motion-ease-standard);
@@ -334,7 +231,6 @@
 
 .optTitle {
   display: block;
-  font-weight: var(--fw-semibold);
 }
 
 .optSub {
@@ -349,60 +245,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- 合计与付款按钮 ---- */
+/* ---- 合计 ---- */
 .total {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding-top: var(--space-16);
-  border-top: 1px dashed var(--border-strong);
+  gap: var(--space-8);
 }
 
 .totalAmount {
   font-size: var(--fs-h2);
   font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- 表单 ---- */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  font-size: var(--fs-body-sm);
-  font-weight: var(--fw-semibold);
-}
-
-.field input,
-.field textarea {
-  min-height: 48px;
-  padding: var(--space-12);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-regular);
-  resize: none;
-}
-
-.field input:focus-visible,
-.field textarea:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 0;
-  border-color: var(--brand);
-}
-
-.field small {
-  color: var(--text-2);
-  font-weight: var(--fw-regular);
-}
-
-.mono,
-.field .mono {
+.mono {
   font-family: var(--font-mono);
-  letter-spacing: 0.02em;
   overflow-wrap: anywhere;
 }
 
@@ -415,7 +274,7 @@
 .note {
   margin: 0;
   padding: var(--space-12) var(--space-16);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-body-sm);
@@ -432,6 +291,19 @@
   gap: var(--space-8);
 }
 
+/* 店家说明（保留换行，纯文字）：同导入页，放在最下面 */
+.intro {
+  margin: 0;
+  padding: var(--space-16) var(--space-24);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* 换内容时轻轻淡入上移（数字随时长变化、换页签）；减少动态效果时由 styles/base.css 全局压掉 */
 .enter {
   animation: enter var(--motion-dur-base) var(--motion-ease-out) both;
@@ -444,14 +316,23 @@
   }
 }
 
-.gone {
-  margin-top: var(--space-32);
+@media (max-width: 959px) {
+  .card,
+  .intro {
+    padding: var(--space-16);
+  }
+
+  .option {
+    padding-inline: var(--space-16);
+  }
+
+  .card .options {
+    margin-inline: calc(var(--space-16) * -1);
+  }
 }
 
-/* 套餐卡的加载占位：和加载完的卡一样高 */
-.skel {
-  height: 92px;
-  background: var(--surface-2);
-  box-shadow: none;
-  cursor: default;
+@media (max-width: 639px) {
+  .page {
+    padding: var(--space-24) var(--space-16);
+  }
 }

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { formatDate } from '../../core/format'
 import { Segmented } from '../../ui/Segmented'
 import { Tag } from '../../ui/Tag'
+import { Btn } from '../kit/Btn'
 import { Icon } from '../kit/Icon'
+import { Row, Rows, SectionTitle } from '../kit/List'
 import { call, ShopError, shopCode, withShop } from './api'
 import { BuyTab } from './BuyTab'
 import { money, orderHash, ordersOfShop, parseOrderHash, readOrders, safeUrl, STATUS_TEXT, STATUS_TONE, type OrderRef, type SavedOrder } from './logic'
@@ -12,7 +14,8 @@ import { RenewTab } from './RenewTab'
 import { shopSchema, type PayMethod, type Shop } from './schemas'
 import css from './Shop.module.css'
 
-// 分销分站（GET /shop）：顶上店名、简介与 TG 群；三个标签：买套餐、续费、兑换码；最下面是这台设备上下过的单。
+// 分销分站（GET /shop）：顶上店名、简介与 TG 群；三个标签：买套餐、续费、兑换码；下面是这台设备上下过的单，最后是店家说明。
+// 样子照订阅导入页（灰底白卡、kit 的列表与按钮），两页同一份蓝色主题（../blue-theme.ts）。
 // 页签写在地址的 tab 里；一张单的地址是 #order=<id>.<token>（付款回跳也回这里）。
 
 const TABS = [
@@ -85,79 +88,73 @@ export function ShopPage() {
   if (err && !shop) {
     const gone = err.status === 404
     return (
-      <div className={css.page}>
-        <main className={`${css.col} ${css.main}`}>
-          <section className={`${css.card} ${css.gone}`}>
-            <h1 className={css.h2}>{gone ? '这家小店不存在或已关门' : '小店没打开'}</h1>
-            <p className={css.muted}>{gone ? '请检查地址是否完整，或联系卖给你链接的店主。' : err.message}</p>
-            {!gone && (
-              <button type="button" className={css.back} onClick={() => { setErr(null); setTries((n) => n + 1) }}>
-                重新打开
-              </button>
-            )}
-          </section>
-        </main>
-      </div>
+      <main className={css.page}>
+        <section className={css.card}>
+          <h1 className={css.h2}>{gone ? '这家小店不存在或已关门' : '小店没打开'}</h1>
+          <p className={css.muted}>{gone ? '请检查地址是否完整，或联系卖给你链接的店主。' : err.message}</p>
+          {!gone && (
+            <Btn tone="soft" full onClick={() => { setErr(null); setTries((n) => n + 1) }}>
+              重新打开
+            </Btn>
+          )}
+        </section>
+      </main>
     )
   }
 
   const tg = shop ? safeUrl(shop.telegram_url, true) : null
   const token = order ? readOrders().find((o) => o.id === order.id)?.token : undefined
   return (
-    <div className={css.page}>
-      <header className={css.hero}>
-        <div className={css.col}>
-          <div className={css.brandRow}>
-            <span className={css.mark} aria-hidden="true">
-              {shop ? [...shop.title][0] : ''}
-            </span>
-            <div>
-              <h1 className={css.title}>{shop?.title ?? ' '}</h1>
-              {shop?.tagline && <p className={css.tagline}>{shop.tagline}</p>}
-            </div>
-          </div>
-          {shop?.intro && <p className={css.intro}>{shop.intro}</p>}
-          {tg && (
-            <a className={css.tg} href={tg} target="_blank" rel="noopener noreferrer">
-              <Icon name="send" size={18} />
-              {shop?.telegram_label || '加入 TG 群'}
-            </a>
-          )}
-        </div>
+    <main className={css.page}>
+      <header className={css.head}>
+        <h1 className={css.title}>{shop?.title ?? ' '}</h1>
+        {shop?.tagline && <p className={css.tagline}>{shop.tagline}</p>}
+        {tg && (
+          <Btn size="sm" tone="soft" className={css.join} href={tg} target="_blank" rel="noopener noreferrer">
+            <Icon name="send" />
+            {shop?.telegram_label || '加入 TG 群'}
+          </Btn>
+        )}
       </header>
 
-      <main className={`${css.col} ${css.main}`}>
-        {order ? (
-          <div key={order.id} className={`${css.panel} ${css.enter}`}>
-            {token ? (
-              <OrderView s={s} order={{ id: order.id, token }} payWith={order.payWith} onBack={closeOrder} onStatus={refreshSaved} />
-            ) : (
-              <NoToken hasOrders={saved.length > 0} onBack={closeOrder} />
-            )}
+      {order ? (
+        <div key={order.id} className={`${css.panel} ${css.enter}`}>
+          {token ? (
+            <OrderView s={s} order={{ id: order.id, token }} payWith={order.payWith} onBack={closeOrder} onStatus={refreshSaved} />
+          ) : (
+            <NoToken hasOrders={saved.length > 0} onBack={closeOrder} />
+          )}
+        </div>
+      ) : (
+        <>
+          <Segmented
+            label="分站"
+            className={css.tabs}
+            options={TABS}
+            value={tab}
+            onChange={(t) => {
+              setTab(t)
+              setUrl(t, '')
+            }}
+          />
+          <div key={tab} className={`${css.panel} ${css.enter}`} role="region" aria-label={TABS.find((t) => t.value === tab)!.label}>
+            {tab === 'buy' && (shop ? <BuyTab shop={shop} s={s} onOrdered={openOrder} /> : <PlansLoading />)}
+            {tab === 'renew' && <RenewTab s={s} onOrdered={openOrder} />}
+            {tab === 'redeem' && <RedeemTab />}
           </div>
-        ) : (
-          <>
-            <Segmented
-              label="分站"
-              className={css.tabs}
-              options={TABS}
-              value={tab}
-              onChange={(t) => {
-                setTab(t)
-                setUrl(t, '')
-              }}
-            />
-            <div key={tab} className={`${css.panel} ${css.enter}`} role="region" aria-label={TABS.find((t) => t.value === tab)!.label}>
-              {tab === 'buy' && (shop ? <BuyTab shop={shop} s={s} onOrdered={openOrder} /> : <PlansLoading />)}
-              {tab === 'renew' && <RenewTab s={s} onOrdered={openOrder} />}
-              {tab === 'redeem' && <RedeemTab />}
-            </div>
-          </>
-        )}
+        </>
+      )}
 
-        {saved.length > 0 && <MyOrders list={saved} current={token ? (order?.id ?? null) : null} onOpen={(o) => openOrder(o)} />}
-      </main>
-    </div>
+      {saved.length > 0 && <MyOrders list={saved} current={token ? (order?.id ?? null) : null} onOpen={(o) => openOrder(o)} />}
+
+      {/* 店家说明放在最下面，同导入页：最多 500 字，放上面会把套餐推出屏幕 */}
+      {shop?.intro && (
+        <section aria-label="店家说明">
+          <SectionTitle>店家说明</SectionTitle>
+          <p className={css.intro}>{shop.intro}</p>
+        </section>
+      )}
+    </main>
   )
 }
 
@@ -167,21 +164,15 @@ function NoToken({ hasOrders, onBack }: { hasOrders: boolean; onBack: () => void
     <section className={css.card}>
       <h2 className={css.h2}>请在下单的那个浏览器里打开</h2>
       <p className={css.muted}>这张单只能在下单时用的浏览器里查看。{hasOrders ? '这个浏览器下过的单在下面「我的订单」里。' : ''}付过款还是找不到，请联系店主。</p>
-      <button type="button" className={css.back} onClick={onBack}>
-        ‹ 回到小店
-      </button>
+      <Btn tone="soft" full onClick={onBack}>
+        回到小店
+      </Btn>
     </section>
   )
 }
 
 function PlansLoading() {
-  return (
-    <ul className={css.plans} aria-busy="true" aria-label="套餐加载中">
-      {[0, 1, 2].map((i) => (
-        <li key={i} className={`${css.plan} ${css.skel}`} />
-      ))}
-    </ul>
-  )
+  return <div className={css.skel} aria-busy="true" aria-label="套餐加载中" />
 }
 
 /** 这台设备上下过的单（最近 5 张），点开接着付或看链接 */
@@ -189,25 +180,19 @@ function MyOrders({ list, current, onOpen }: { list: readonly SavedOrder[]; curr
   const rows = list.filter((o) => o.id !== current).slice(0, 5)
   if (rows.length === 0) return null
   return (
-    <section className={css.panel} aria-label="我的订单">
-      <h2 className={css.sectionTitle}>我的订单</h2>
-      <div className={css.options}>
+    <section aria-label="我的订单">
+      <SectionTitle>我的订单</SectionTitle>
+      <Rows>
         {rows.map((o) => (
-          <button key={o.id} type="button" className={css.option} onClick={() => onOpen(o)}>
-            <span className={css.optMain}>
-              <span className={css.optTitle}>
-                {o.kind === 'renewal' ? '续费 ' : ''}
-                {o.plan_name}
-              </span>
-              <span className={css.optSub}>
-                {formatDate(o.at)} · {money(o.amount)}
-              </span>
-            </span>
-            <Tag tone={STATUS_TONE[o.status]}>{STATUS_TEXT[o.status]}</Tag>
-            <Icon name="chev" size={18} />
-          </button>
+          <Row
+            key={o.id}
+            title={`${o.kind === 'renewal' ? '续费 ' : ''}${o.plan_name}`}
+            sub={`${formatDate(o.at)} · ${money(o.amount)}`}
+            end={<Tag tone={STATUS_TONE[o.status]}>{STATUS_TEXT[o.status]}</Tag>}
+            onClick={() => onOpen(o)}
+          />
         ))}
-      </div>
+      </Rows>
     </section>
   )
 }

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { Input } from '../../ui/Input'
 import { Btn } from '../kit/Btn'
 import { call, ShopError } from './api'
 import { Checkout } from './Checkout'
 import { expiryText, isExpired, type OrderRef } from './logic'
-import { Err, Field } from './parts'
 import { lookupSchema, type Lookup, type PayMethod } from './schemas'
 import css from './Shop.module.css'
 
@@ -34,28 +34,27 @@ export function RenewTab({ s, onOrdered }: { s: string; onOrdered: (ref: OrderRe
     const { sub } = found
     const expired = isExpired(sub.expires_at)
     return (
-      <section className={`${css.card} ${css.enter}`} aria-label="续费">
-        <button type="button" className={css.back} onClick={() => setFound(null)}>
+      <div className={`${css.panel} ${css.enter}`}>
+        <Btn tone="text" size="sm" className={css.back} onClick={() => setFound(null)}>
           ‹ 换一条链接
-        </button>
-        <div>
-          <h2 className={css.h2}>{sub.plan_name}</h2>
-          <p className={css.muted}>
-            {expired ? '已到期，续费后链接自动恢复' : expiryText(sub)} · 链接尾号 <span className={css.mono}>{found.link.slice(-6)}</span>
-          </p>
-        </div>
-        {sub.renewable && sub.prices.length > 0 ? (
-          <Checkout s={s} prices={sub.prices} link={found.link} onOrdered={onOrdered} />
-        ) : (
-          <p className={css.note}>这份订阅不能在这里续费。一次性套餐可以在「买套餐」里另买一份，有问题请联系店主。</p>
-        )}
-      </section>
+        </Btn>
+        <section className={css.card} aria-label="续费">
+          <div>
+            <h2 className={css.h2}>{sub.plan_name}</h2>
+            <p className={css.muted}>
+              {expired ? '已到期，续费后链接自动恢复' : expiryText(sub)} · 链接尾号 <span className={css.mono}>{found.link.slice(-6)}</span>
+            </p>
+          </div>
+          {!(sub.renewable && sub.prices.length > 0) && <p className={css.note}>这份订阅不能在这里续费。一次性套餐可以在「买套餐」里另买一份，有问题请联系店主。</p>}
+        </section>
+        {sub.renewable && sub.prices.length > 0 && <Checkout s={s} prices={sub.prices} link={found.link} onOrdered={onOrdered} />}
+      </div>
     )
   }
 
   return (
     <form className={css.card} onSubmit={(e) => void lookup(e)} aria-label="续费">
-      <Field
+      <Input
         label="订阅链接"
         mono
         disabled={busy}
@@ -67,8 +66,8 @@ export function RenewTab({ s, onOrdered }: { s: string; onOrdered: (ref: OrderRe
         value={link}
         onChange={(e) => setLink(e.target.value)}
         hint="在 App 的订阅里复制，或找店主要。链接不变，续完自动生效。"
+        error={err}
       />
-      <Err text={err} />
       <Btn tone="hot" full busy={busy} type="submit">
         查一下
       </Btn>

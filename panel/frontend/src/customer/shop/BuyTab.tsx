@@ -1,11 +1,13 @@
 import { useState } from 'react'
+import { Btn } from '../kit/Btn'
 import { Icon } from '../kit/Icon'
+import { Row, Rows } from '../kit/List'
 import { Checkout } from './Checkout'
 import { headlinePrice, money, periodLabel, perPeriod, planFacts, type OrderRef } from './logic'
 import type { PayMethod, Shop } from './schemas'
 import css from './Shop.module.css'
 
-// 「买套餐」：套餐卡 → 买多久与付款方式 → 去付款
+// 「买套餐」：套餐列表（kit 的 Rows，一档一行）→ 买多久与付款方式 → 去付款
 
 export function BuyTab({ shop, s, onOrdered }: { shop: Shop; s: string; onOrdered: (ref: OrderRef, method: PayMethod) => void }) {
   const [planId, setPlanId] = useState<string | null>(null)
@@ -21,42 +23,48 @@ export function BuyTab({ shop, s, onOrdered }: { shop: Shop; s: string; onOrdere
 
   if (plan)
     return (
-      <section className={`${css.card} ${css.enter}`} aria-label={`买 ${plan.name}`}>
-        <button type="button" className={css.back} onClick={() => setPlanId(null)}>
+      <div className={`${css.panel} ${css.enter}`}>
+        <Btn tone="text" size="sm" className={css.back} onClick={() => setPlanId(null)}>
           ‹ 换个套餐
-        </button>
-        <div>
-          <h2 className={css.h2}>{plan.name}</h2>
-          <Facts plan={plan} />
-        </div>
+        </Btn>
+        <section className={css.card} aria-label={`买 ${plan.name}`}>
+          <div>
+            <h2 className={css.h2}>{plan.name}</h2>
+            <p className={css.muted}>
+              <Facts plan={plan} />
+            </p>
+          </div>
+        </section>
         <Checkout s={s} prices={plan.prices} link="" onOrdered={onOrdered} />
-      </section>
+      </div>
     )
 
   return (
-    <ul className={css.plans} aria-label="套餐">
+    <Rows aria-label="套餐">
       {shop.plans.map((p) => {
         const head = headlinePrice(p)
         return (
-          <li key={p.plan_id}>
-            <button type="button" className={css.plan} onClick={() => setPlanId(p.plan_id)}>
-              <span className={css.planMain}>
-                <span className={css.planName}>{p.name}</span>
-                <Facts plan={p} />
-              </span>
-              {head && (
-                <span className={css.planPrice}>
-                  <span className={css.amount}>{money(head.amount)}</span>
-                  <span className={css.per}>{perPeriod(head)}</span>
+          <Row
+            key={p.plan_id}
+            className={css.planRow}
+            title={p.name}
+            sub={<Facts plan={p} />}
+            value={
+              head && (
+                <span className={css.price}>
+                  <span className={css.amount}>
+                    {money(head.amount)}
+                    <span className={css.per}>{perPeriod(head)}</span>
+                  </span>
                   <span className={css.from}>{p.prices.length > 1 ? `${p.prices.length} 种时长可选` : head.interval === 'one_time' ? (head.validity_days === null ? '永久有效' : `${head.validity_days} 天有效`) : periodLabel(head)}</span>
                 </span>
-              )}
-              <Icon name="chev" size={18} />
-            </button>
-          </li>
+              )
+            }
+            onClick={() => setPlanId(p.plan_id)}
+          />
         )
       })}
-    </ul>
+    </Rows>
   )
 }
 

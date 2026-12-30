@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
+import { Input } from '../../ui/Input'
 import { Btn } from '../kit/Btn'
 import { holdingStatus, normalize, post, shopRequest, type Holding, type Preview } from '../redeem/logic'
-import { Err, Field } from './parts'
+import { Err } from './parts'
 import { addHrefOf } from './logic'
 import { SubResult } from './Result'
 import css from './Shop.module.css'
@@ -92,7 +93,7 @@ export function RedeemTab() {
 
   return (
     <form className={css.card} onSubmit={(e) => void next(e)} aria-label="兑换码">
-      <Field
+      <Input
         label="兑换码"
         mono
         disabled={busy}
@@ -103,8 +104,8 @@ export function RedeemTab() {
         value={code}
         onChange={(e) => setCode(e.target.value)}
         hint="空格、横线、大小写都没关系"
+        error={err}
       />
-      <Err text={err} />
       <Btn tone="hot" full busy={busy} type="submit">
         下一步
       </Btn>

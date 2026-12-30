@@ -1,11 +1,12 @@
-import { useEffect, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from '../../ui/cx'
+import { Btn } from '../kit/Btn'
 import { call, ShopError, withShop } from './api'
 import { belowMinimum, methodKey, methodRows, money } from './logic'
 import { payMethodsSchema, type PayMethod } from './schemas'
 import css from './Shop.module.css'
 
-// 分站页的小部件：单选列表、输入框、报错、付款方式。直接引组件文件（单页内联构建，经 ui/index.ts 会连带出 worker）。
+// 分站页的小部件：单选列表（长得同 kit 的列表卡与行）、报错、付款方式。输入框用 ui/Input。直接引组件文件（单页内联构建，经 ui/index.ts 会连带出 worker）。
 
 /** 一组单选（买多久、付款方式）：方向键在可选项之间移动 */
 export function Options({ label, compact, children }: { label: string; compact?: boolean; children: ReactNode }) {
@@ -36,16 +37,6 @@ export function Option({ checked, disabled, title, sub, value, onPick }: { check
       </span>
       {value !== undefined && <span className={css.optValue}>{value}</span>}
     </button>
-  )
-}
-
-export function Field({ label, hint, mono, ...rest }: { label: string; hint?: string; mono?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className={css.field}>
-      <span>{label}</span>
-      <input {...rest} className={cx(mono && css.mono)} />
-      {hint && <small>{hint}</small>}
-    </label>
   )
 }
 
@@ -80,9 +71,9 @@ export function MethodPicker({ rows, error, retry, amount, value, onChange }: Re
     return (
       <div className={css.note}>
         {error}{' '}
-        <button type="button" className={css.back} onClick={retry}>
+        <Btn tone="text" size="sm" onClick={retry}>
           重新加载
-        </button>
+        </Btn>
       </div>
     )
   if (!rows)

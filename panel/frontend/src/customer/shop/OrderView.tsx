@@ -198,7 +198,7 @@ function PayBox({ s, ref_, order, payWith, checking, onPaid }: { s: string; ref_
           <span className={o.figure}>{money(order.amount)}</span>
           <span className={css.muted}>请在 {until} 前付完</span>
         </div>
-        <h3 className={css.sectionTitle}>付款方式</h3>
+        <h3 className={o.label}>付款方式</h3>
         <MethodPicker {...methods} amount={order.amount} value={method} onChange={setPicked} />
         <Err text={err} />
         <Btn tone="hot" full busy={busy} disabled={!method} onClick={() => method && void pay(method, true)}>
@@ -238,9 +238,9 @@ function PayBox({ s, ref_, order, payWith, checking, onPaid }: { s: string; ref_
       <Btn tone="soft" full busy={checking} onClick={onPaid}>
         我已付款
       </Btn>
-      <button type="button" className={`${css.back} ${css.center}`} onClick={() => setChoosing(true)}>
+      <Btn tone="text" size="sm" className={css.center} onClick={() => setChoosing(true)}>
         换个付款方式
-      </button>
+      </Btn>
     </>
   )
 }

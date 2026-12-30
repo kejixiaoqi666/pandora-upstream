@@ -28,7 +28,7 @@ export function SubResult({ title, plan, status, link, addHref, note }: Props) {
           <Icon name="check" size={22} />
         </span>
         <div>
-          <h2 className={css.h2}>{title}</h2>
+          <h2 className={r.title}>{title}</h2>
           <p className={css.muted}>
             <b className={r.plan}>{plan}</b>
             <br />
